@@ -5,8 +5,16 @@ import type {
   GeneratedEditionPayload,
   GenerationSource,
   IllustrationMotif,
+  RippleMilestone,
   StoryItem,
+  WorldIn2026,
 } from '@/types/newspaper';
+
+export interface MilestoneContext {
+  milestone: RippleMilestone;
+  priorMilestones: RippleMilestone[];
+  worldIn2026: WorldIn2026 | null;
+}
 
 export function slugify(input: string, maxLen = 48): string {
   return input
@@ -145,9 +153,115 @@ function defaultMastheadForEra(era: EraStyle, seedText: string): {
   };
 }
 
+function normalizeWorldIn2026(
+  raw: Partial<WorldIn2026> | null | undefined,
+  fallback: WorldIn2026 | null
+): WorldIn2026 | null {
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    typeof raw.headline === 'string' &&
+    raw.headline.trim().length > 3 &&
+    typeof raw.summary === 'string' &&
+    raw.summary.trim().length > 10
+  ) {
+    return {
+      headline: raw.headline.trim(),
+      summary: raw.summary.trim(),
+      everyday_life:
+        typeof raw.everyday_life === 'string' && raw.everyday_life.trim()
+          ? raw.everyday_life.trim()
+          : fallback?.everyday_life ?? raw.summary.trim(),
+      geopolitics:
+        typeof raw.geopolitics === 'string' && raw.geopolitics.trim()
+          ? raw.geopolitics.trim()
+          : fallback?.geopolitics ?? raw.summary.trim(),
+      tech_and_culture:
+        typeof raw.tech_and_culture === 'string' && raw.tech_and_culture.trim()
+          ? raw.tech_and_culture.trim()
+          : fallback?.tech_and_culture ?? raw.summary.trim(),
+    };
+  }
+  return fallback;
+}
+
+function normalizeRippleTimeline(
+  raw: Partial<RippleMilestone>[] | undefined,
+  fallback: RippleMilestone[],
+  editionYear: number
+): RippleMilestone[] {
+  if (!Array.isArray(raw) || raw.length < 3) {
+    return fallback;
+  }
+
+  const seen = new Set<string>();
+  const normalized: RippleMilestone[] = raw.slice(0, 6).map((item, idx) => {
+    const fb = fallback[Math.min(idx, Math.max(0, fallback.length - 1))];
+    const year =
+      typeof item?.year === 'number' && Number.isFinite(item.year)
+        ? Math.round(item.year)
+        : fb?.year ?? (idx === 0 ? editionYear : 2026);
+    const shortLabel =
+      typeof item?.short_label === 'string' && item.short_label.trim()
+        ? item.short_label.trim().slice(0, 48)
+        : fb?.short_label ?? `Turning Point ${formatYearLabel(year)}`;
+    let slug = slugify(
+      item?.slug || `${year < 0 ? `${Math.abs(year)}bc` : year}-${shortLabel}`,
+      52
+    );
+    if (seen.has(slug)) {
+      slug = `${slug}-${idx + 1}`;
+    }
+    seen.add(slug);
+
+    return {
+      slug,
+      year,
+      date_label:
+        typeof item?.date_label === 'string' && item.date_label.trim()
+          ? item.date_label.trim()
+          : fb?.date_label ?? formatYearLabel(year),
+      short_label: shortLabel,
+      real_event_altered:
+        typeof item?.real_event_altered === 'string' && item.real_event_altered.trim()
+          ? item.real_event_altered.trim()
+          : fb?.real_event_altered ?? 'Conventional trajectory of the era',
+      alternate_outcome:
+        typeof item?.alternate_outcome === 'string' && item.alternate_outcome.trim()
+          ? item.alternate_outcome.trim()
+          : fb?.alternate_outcome ?? shortLabel,
+      era_label:
+        typeof item?.era_label === 'string' && item.era_label.trim()
+          ? item.era_label.trim()
+          : year === 2026
+            ? 'Today · 2026'
+            : idx === 0
+              ? 'Divergence'
+              : fb?.era_label ?? 'Ripple',
+    };
+  });
+
+  normalized.sort((a, b) => a.year - b.year);
+
+  // Guarantee a 2026 present-day stop when the root starts before 2026
+  if (editionYear < 2026 && !normalized.some((m) => m.year === 2026)) {
+    const fallback2026 = fallback.find((m) => m.year === 2026);
+    if (fallback2026) {
+      if (normalized.length >= 6) {
+        normalized[normalized.length - 1] = fallback2026;
+      } else {
+        normalized.push(fallback2026);
+      }
+    }
+  }
+
+  return normalized;
+}
+
 function normalizePayload(
   raw: Partial<GeneratedEditionPayload>,
-  fallback: GeneratedEditionPayload
+  fallback: GeneratedEditionPayload,
+  preserveTimelineFromFallback = false
 ): GeneratedEditionPayload {
   const validEras: EraStyle[] = ['parchment', 'victorian', 'midcentury', 'latecentury', 'modern'];
   const validMotifs: IllustrationMotif[] = [
@@ -177,9 +291,9 @@ function normalizePayload(
     ? (raw.lead_illustration_motif as IllustrationMotif)
     : fallback.lead_illustration_motif;
 
-  const stories: StoryItem[] =
+  const rawStories: StoryItem[] =
     Array.isArray(raw.stories) && raw.stories.length >= 2
-      ? raw.stories.slice(0, 4).map((s, idx) => {
+      ? raw.stories.slice(0, 3).map((s, idx) => {
           const fb = fallback.stories[idx] ?? fallback.stories[0];
           const rawTargetYear =
             typeof s?.target_year === 'number' && Number.isFinite(s.target_year)
@@ -214,7 +328,13 @@ function normalizePayload(
                 : `${headline} — ${typeof s?.summary === 'string' ? s.summary : fb.summary}`,
           };
         })
-      : fallback.stories;
+      : fallback.stories.slice(0, 3);
+
+  // Pad to 3 crisp stories if AI returned only 2
+  const stories: StoryItem[] = [...rawStories];
+  while (stories.length < 3 && fallback.stories[stories.length]) {
+    stories.push(fallback.stories[stories.length]);
+  }
 
   // Ensure story slugs are unique within the edition
   const seenSlugs = new Set<string>();
@@ -305,6 +425,126 @@ function normalizePayload(
     market_ticker: marketTicker,
     weather_box: raw.weather_box?.trim() || fallback.weather_box,
     timeline_summary: raw.timeline_summary?.trim() || fallback.timeline_summary,
+    ripple_timeline: preserveTimelineFromFallback
+      ? fallback.ripple_timeline
+      : normalizeRippleTimeline(raw.ripple_timeline, fallback.ripple_timeline, editionYear),
+    world_in_2026: preserveTimelineFromFallback
+      ? fallback.world_in_2026
+      : normalizeWorldIn2026(raw.world_in_2026, fallback.world_in_2026),
+  };
+}
+
+function buildProceduralRippleTimeline(
+  startYear: number,
+  divergenceDate: string,
+  eventClean: string
+): RippleMilestone[] {
+  const shortEvent = eventClean.split(/[.;,:]/)[0].trim().slice(0, 32) || 'Historic Shift';
+  const span = 2026 - startYear;
+
+  if (span <= 0) {
+    return [
+      {
+        slug: slugify(`${startYear}-divergence-${shortEvent}`, 48),
+        year: startYear,
+        date_label: divergenceDate,
+        short_label: shortEvent,
+        real_event_altered: 'Expected course of contemporary global affairs',
+        alternate_outcome: eventClean,
+        era_label: 'Divergence',
+      },
+    ];
+  }
+
+  const pickYear = (fraction: number, prevYear: number, slotsLeft: number): number => {
+    const raw = Math.round(startYear + span * fraction);
+    const minY = prevYear + 1;
+    const maxY = 2026 - slotsLeft;
+    if (minY > maxY) return Math.min(2025, prevYear);
+    return Math.max(minY, Math.min(maxY, raw));
+  };
+
+  const y1 = pickYear(0.12, startYear, 4);
+  const y2 = pickYear(0.3, y1, 3);
+  const y3 = pickYear(0.56, y2, 2);
+  const y4 = pickYear(0.8, y3, 1);
+
+  const candidates: RippleMilestone[] = [
+    {
+      slug: slugify(`${startYear < 0 ? `${Math.abs(startYear)}bc` : startYear}-${shortEvent}`, 48),
+      year: startYear,
+      date_label: divergenceDate,
+      short_label: shortEvent,
+      real_event_altered: `Original historical outcome on ${divergenceDate}`,
+      alternate_outcome: eventClean,
+      era_label: 'Divergence',
+    },
+    {
+      slug: slugify(`${y1}-first-treaty-realignment`, 48),
+      year: y1,
+      date_label: `June 14, ${formatYearLabel(y1)}`,
+      short_label: 'Treaty Realignment',
+      real_event_altered: `Traditional alliances & rivalries of ${formatYearLabel(y1)}`,
+      alternate_outcome: `Rival powers ratify an emergency charter adapting trade, currency, and security to the shock of ${formatYearLabel(startYear)}.`,
+      era_label: 'First Ripple',
+    },
+    {
+      slug: slugify(`${y2}-industrial-leap-charter`, 48),
+      year: y2,
+      date_label: `October 9, ${formatYearLabel(y2)}`,
+      short_label: 'Industrial Leap',
+      real_event_altered: `Slow incremental technology adoption in ${formatYearLabel(y2)}`,
+      alternate_outcome: `Redirected treasuries and joint laboratories unleash a generation-defining infrastructure and scientific boom decades ahead of schedule.`,
+      era_label: 'New Order',
+    },
+    {
+      slug: slugify(`${y3}-civic-renaissance-accord`, 48),
+      year: y3,
+      date_label: `April 19, ${formatYearLabel(y3)}`,
+      short_label: 'Civic Renaissance',
+      real_event_altered: `Mid-era political stalemates and ideological fractures of ${formatYearLabel(y3)}`,
+      alternate_outcome: `A generation raised entirely inside the new order rewrites constitutions, urban transit, and public media across five continents.`,
+      era_label: 'Global Pivot',
+    },
+    {
+      slug: slugify(`${y4}-continental-network-era`, 48),
+      year: y4,
+      date_label: `September 3, ${formatYearLabel(y4)}`,
+      short_label: 'Continental Mesh',
+      real_event_altered: `Late-era geopolitical crises and energy bottlenecks of ${formatYearLabel(y4)}`,
+      alternate_outcome: `Synchronized international grids, rapid transit corridors, and open archival networks tie major regions into a single civic commons.`,
+      era_label: 'Modern Shift',
+    },
+    {
+      slug: slugify(`2026-present-day-${shortEvent}`, 48),
+      year: 2026,
+      date_label: 'December 10, 2026',
+      short_label: 'Present Day',
+      real_event_altered: 'Our familiar 2026 geopolitical map, economy, and daily culture',
+      alternate_outcome: `By December 2026, centuries or decades of compounding consequences from ${divergenceDate} have remade borders, cities, technology, and everyday life.`,
+      era_label: 'Today · 2026',
+    },
+  ];
+
+  // Deduplicate by year in case of very narrow spans (e.g. divergence in 2023)
+  const seenYears = new Set<number>();
+  return candidates.filter((m) => {
+    if (seenYears.has(m.year)) return false;
+    seenYears.add(m.year);
+    return true;
+  });
+}
+
+function buildProceduralWorldIn2026(
+  divergenceDate: string,
+  eventClean: string
+): WorldIn2026 {
+  return {
+    headline: `A World Remade by the Turning Point of ${divergenceDate}`,
+    summary: `Looking back from December 2026, the moment when ${eventClean} stands as the hinge of modern civilization—rerouting alliances, accelerating science, and reshaping the cities and institutions people take for granted today.`,
+    everyday_life: `Ordinary citizens commute along high-speed civic corridors, read multilingual broadsheets alongside pocket terminals, and take public institutions born from ${divergenceDate} completely for granted.`,
+    geopolitics: `Old twentieth-century rivalries gave way to regional federations and shared resource charters forged in the decades after ${divergenceDate}, shifting today's debates toward frontier governance and open trade.`,
+    tech_and_culture: `Public research syndicates accelerated clean engineering and global communication standards, while architecture, cinema, and street slang blend cross-cultural traditions that never met in our own timeline.`,
   };
 }
 
@@ -316,32 +556,67 @@ export function generateProceduralEdition(params: {
   parentEdition?: Edition | null;
   branchHeadline?: string | null;
   branchPremise?: string | null;
+  milestoneContext?: MilestoneContext | null;
 }): GeneratedEditionPayload {
-  const baseYear = params.targetYear ?? extractYearFromDate(params.divergenceDate);
+  const milestone = params.milestoneContext?.milestone ?? null;
+  const baseYear =
+    milestone?.year ?? params.targetYear ?? extractYearFromDate(params.divergenceDate);
   const era = inferEraStyle(baseYear);
-  const combinedText = `${params.divergenceEvent} ${params.branchHeadline ?? ''} ${params.branchPremise ?? ''}`;
+  const combinedText = `${params.divergenceEvent} ${params.branchHeadline ?? ''} ${params.branchPremise ?? ''} ${milestone?.alternate_outcome ?? ''}`;
   const motif = inferMotif(combinedText);
   const meta = defaultMastheadForEra(era, combinedText);
+  const isMilestone = Boolean(milestone);
   const isBranch = Boolean(params.parentEdition && params.branchHeadline);
 
   const eventClean = params.divergenceEvent.trim().replace(/\.$/, '');
-  const branchClean = (params.branchPremise || params.branchHeadline || eventClean)
+  const branchClean = (
+    milestone?.alternate_outcome ||
+    params.branchPremise ||
+    params.branchHeadline ||
+    eventClean
+  )
     .trim()
     .replace(/\.$/, '');
 
-  const editionDate = isBranch
-    ? params.targetDateLabel && /\d/.test(params.targetDateLabel)
-      ? params.targetDateLabel
-      : `October 14, ${formatYearLabel(baseYear)}`
-    : params.divergenceDate.trim();
+  const editionDate = isMilestone
+    ? milestone!.date_label
+    : isBranch
+      ? params.targetDateLabel && /\d/.test(params.targetDateLabel)
+        ? params.targetDateLabel
+        : `October 14, ${formatYearLabel(baseYear)}`
+      : params.divergenceDate.trim();
 
-  const leadHeadline = isBranch
-    ? `${params.branchHeadline!.toUpperCase()}`
-    : `${eventClean.slice(0, 72).toUpperCase()}; CAPITALS SCRAMBLE AS NEW ORDER DAWNS`;
+  const worldIn2026 =
+    params.milestoneContext?.worldIn2026 ??
+    params.parentEdition?.world_in_2026 ??
+    buildProceduralWorldIn2026(params.divergenceDate, eventClean);
 
-  const leadSubheadline = isBranch
-    ? `Years after ${params.divergenceDate}, the ripple effects of "${eventClean}" reshape treaties, trade lanes, and daily life across five continents.`
-    : `Extraordinary dispatch confirms historic turning point on ${params.divergenceDate}; diplomats, scientists, and citizens brace for an unwritten century.`;
+  const rippleTimeline =
+    params.parentEdition?.ripple_timeline?.length
+      ? params.parentEdition.ripple_timeline
+      : buildProceduralRippleTimeline(
+          extractYearFromDate(params.divergenceDate),
+          params.divergenceDate.trim(),
+          eventClean
+        );
+
+  const is2026Present = baseYear === 2026 && isMilestone;
+
+  const leadHeadline = is2026Present
+    ? (worldIn2026.headline || milestone!.short_label).toUpperCase()
+    : isMilestone
+      ? `${milestone!.short_label.toUpperCase()}: NEW WATERSHED RESHAPES ${formatYearLabel(baseYear)}`
+      : isBranch
+        ? `${params.branchHeadline!.toUpperCase()}`
+        : `${eventClean.slice(0, 72).toUpperCase()}; CAPITALS SCRAMBLE AS NEW ORDER DAWNS`;
+
+  const leadSubheadline = is2026Present
+    ? worldIn2026.summary
+    : isMilestone
+      ? `${milestone!.alternate_outcome} Historians trace the turning point directly back to ${params.divergenceDate}.`
+      : isBranch
+        ? `Years after ${params.divergenceDate}, the ripple effects of "${eventClean}" reshape treaties, trade lanes, and daily life across five continents.`
+        : `Extraordinary dispatch confirms historic turning point on ${params.divergenceDate}; diplomats, scientists, and citizens brace for an unwritten century.`;
 
   const bylines: Record<EraStyle, string> = {
     parchment: 'By Our Special Correspondent by Packet Boat & Rider',
@@ -351,22 +626,27 @@ export function generateProceduralEdition(params: {
     modern: 'By Mateo Alvarez & Foreign Desk Bureaus',
   };
 
-  const leadBody = isBranch
+  const leadBody = is2026Present
     ? [
-        `What began on ${params.divergenceDate} when ${eventClean} has reached an unmistakable watershed today. Across ${meta.city} and allied capitals, crowds gathered outside telegraph offices and civic plazas as official bulletins confirmed the culmination of ${branchClean}.`,
-        `Historians note that the institutional chain reaction set in motion during ${params.parentEdition?.edition_date ?? params.divergenceDate} left old orthodoxies obsolete. Ministries that once resisted the shift are now racing to draft joint charters, recalibrate currencies, and retrain a generation raised entirely inside this altered reality.`,
-        `Yet beneath the celebratory salutes, sharp debates already fracture the assembly floor. Delegates from competing provinces warn that the next decade will test whether this bold experiment endures—or splits the world along entirely unforeseen fault lines.`,
+        `${worldIn2026.summary} Across ${meta.city} and partner capitals this December morning, citizens paused to mark how decisively the turning point of ${params.divergenceDate}—when ${eventClean}—rewrote every assumption of modern life.`,
+        `${worldIn2026.geopolitics} In council chambers and neighborhood assemblies alike, lawmakers now negotiate treaties and infrastructure budgets that would be unrecognizable in any world where ${params.divergenceDate} had unfolded along familiar lines.`,
+        `${worldIn2026.everyday_life} Meanwhile, ${worldIn2026.tech_and_culture} Yet even amid celebration, younger delegates warn that the next decade will bring sharper tests of governance, equity, and ambition across every frontier.`,
       ]
-    : [
-        `An astonishing turn of events stunned observers around the globe today as verified dispatches confirmed that ${eventClean}. Within hours of the first bulletins reaching ${meta.city}, emergency sessions were convened in legislatures, academies, and bourses from Europe to the Pacific.`,
-        `Veteran chroniclers struggled to find precedent for a single afternoon capable of redirecting the compass of an entire era. Markets halted briefly before surging along unexpected corridors, while ordinary citizens lined the boulevards clutching special-extra editions still warm from the flatbed press.`,
-        `Already, embassies and research syndicates are sketching plans that would have seemed pure fantasy twenty-four hours ago. Whether today marks the opening chapter of a golden coalition or the prologue to a fiercer rivalry will be decided in the months immediately ahead.`,
-      ];
+    : isBranch || isMilestone
+      ? [
+          `What began on ${params.divergenceDate} when ${eventClean} has reached an unmistakable watershed today. Across ${meta.city} and allied capitals, crowds gathered outside civic plazas and dispatch bureaus as official bulletins confirmed the culmination of ${branchClean}.`,
+          `Historians note that the institutional chain reaction set in motion since ${params.parentEdition?.edition_date ?? params.divergenceDate} left old orthodoxies obsolete. Ministries that once resisted the shift are now racing to draft joint charters, recalibrate currencies, and retrain a generation raised entirely inside this altered world.`,
+          `Yet beneath the celebratory salutes, sharp debates already fracture the assembly floor. Delegates from competing provinces warn that the next decade will test whether this bold experiment endures—or splits the world along entirely unforeseen fault lines.`,
+        ]
+      : [
+          `An astonishing turn of events stunned observers around the globe today as verified dispatches confirmed that ${eventClean}. Within hours of the first bulletins reaching ${meta.city}, emergency sessions were convened in legislatures, academies, and bourses from Europe to the Pacific as envoys scrambled to assess the shock.`,
+          `Veteran chroniclers struggled to find precedent for a single afternoon capable of redirecting the compass of an entire era. Markets halted briefly before surging along unexpected corridors, while ordinary citizens lined the boulevards clutching special-extra editions still warm from the flatbed press.`,
+          `Already, embassies and research syndicates are sketching plans that would have seemed pure fantasy twenty-four hours ago. Whether today marks the opening chapter of a golden coalition or the prologue to a fiercer rivalry will be decided in the months and decades immediately ahead.`,
+        ];
 
-  const y1 = baseYear + 2;
-  const y2 = baseYear + 5;
-  const y3 = baseYear + 9;
-  const y4 = baseYear + 14;
+  const y1 = baseYear + 3;
+  const y2 = baseYear + 6;
+  const y3 = baseYear + 11;
 
   const stories: StoryItem[] = [
     {
@@ -394,24 +674,13 @@ export function generateProceduralEdition(params: {
     {
       slug: slugify(`culture-${y3}-${branchClean.slice(0, 20)}`),
       kicker: 'SOCIETY & DISSENT',
-      headline: `A Generation Born After the Divergence Challenges the Old Guard`,
-      summary: `Manifestos, underground presses, and civic leagues demand a radical rethinking of citizenship and borders.`,
+      headline: `A Generation Born After the Turning Point Challenges the Old Guard`,
+      summary: `Manifestos, independent presses, and civic leagues demand a radical rethinking of citizenship and borders.`,
       byline: 'By Miriam Okafor',
       body: `In lecture halls and cafés, young thinkers argue that institutions built before ${params.divergenceDate} can no longer speak for a transformed public.`,
       target_year: y3,
       target_date_label: `April 22, ${formatYearLabel(y3)}`,
       branch_premise: `A sweeping cultural and political youth movement born from the world of "${branchClean}" sweeps elections and transforms society by ${formatYearLabel(y3)}.`,
-    },
-    {
-      slug: slugify(`frontier-${y4}-${branchClean.slice(0, 20)}`),
-      kicker: 'FAR HORIZONS',
-      headline: `Audacious Expedition Sets Out Toward Uncharted Territory Under Joint Flag`,
-      summary: `Backed by an unlikely coalition, explorers prepare a decade-defining venture once dismissed as impossible.`,
-      byline: 'Special Dispatch to the Chronicle',
-      body: `Supplies, instruments, and crews are assembling at the departure staging grounds, with historians predicting a milestone arrival by ${formatYearLabel(y4)}.`,
-      target_year: y4,
-      target_date_label: `September 9, ${formatYearLabel(y4)}`,
-      branch_premise: `The audacious joint expedition launched in the wake of "${branchClean}" reaches its historic climax in ${formatYearLabel(y4)}, opening a brand-new frontier.`,
     },
   ];
 
@@ -481,6 +750,8 @@ export function generateProceduralEdition(params: {
     market_ticker: marketTicker,
     weather_box: `FAIR & BRISK — High 64°F, Low 48°F. Barometer rising steadily; clear skies over ${meta.city}.`,
     timeline_summary: `After ${eventClean} on ${params.divergenceDate}, ${branchClean} reshapes the world of ${formatYearLabel(baseYear)}.`,
+    ripple_timeline: rippleTimeline,
+    world_in_2026: worldIn2026,
   };
 }
 
@@ -523,6 +794,7 @@ export async function generateNewspaperEdition(params: {
   branchHeadline?: string | null;
   branchPremise?: string | null;
   ancestorSummaries?: string[];
+  milestoneContext?: MilestoneContext | null;
 }): Promise<{ payload: GeneratedEditionPayload; source: GenerationSource }> {
   const fallback = generateProceduralEdition(params);
   const apiKey = process.env.OPENAI_API_KEY?.trim();
@@ -531,27 +803,57 @@ export async function generateNewspaperEdition(params: {
     return { payload: fallback, source: 'procedural' };
   }
 
-  const isBranch = Boolean(params.parentEdition && params.branchHeadline);
+  const isMilestone = Boolean(params.milestoneContext?.milestone);
+  const isBranch = Boolean(!isMilestone && params.parentEdition && params.branchHeadline);
+  const isRoot = !isMilestone && !isBranch;
+
   const historyContext = params.ancestorSummaries?.length
     ? params.ancestorSummaries.map((s, i) => `Step ${i + 1}: ${s}`).join('\n')
     : `Point of Divergence (${params.divergenceDate}): ${params.divergenceEvent}`;
 
   const systemPrompt = `You are the Chief Archival Editor of a Pulitzer-worthy alternate-history broadsheet archive.
-Given a historical date and point of divergence (and optionally a prior timeline chain + clicked headline jumping further into that alternate future), produce an immersive, razor-sharp, hyper-authentic newspaper FRONT PAGE printed in that alternate reality.
+Given a historical date and point of divergence (and optionally a prior ripple arc or clicked headline jumping further into that alternate future), produce an immersive, razor-sharp, deeply authentic newspaper FRONT PAGE printed in that alternate reality.
 
 Editorial Craft Rules:
-1. Write strictly in-universe, as if a genuine newspaper rolled off the presses on edition_date in that world. NEVER use meta terms like "alternate history", "timeline", "divergence", or "what if" inside articles or ads.
-2. Invent an authentic period newspaper masthead for that city and era (e.g. "THE LONDON MORNING CHRONICLE", "ACTA DIURNA ALEXANDRINA", "LE COURRIER IMPÉRIAL", "THE NEW YORK WORLD-TELEGRAPH") — NEVER name the paper "The Alternate Press".
-3. Nail the era's voice, period slang, idioms, spelling conventions, currency, honorifics, and typography tone.
+1. Write strictly in-universe, as if a genuine newspaper rolled off the presses on edition_date in that world. NEVER use meta terms like "alternate history", "timeline", "divergence", or "what if" inside articles, headlines, or ads. (You MAY reference real altered history cleanly inside the structured ripple_timeline and world_in_2026 metadata fields when requested.)
+2. Invent an authentic period newspaper masthead for that city and era (e.g. "THE LONDON MORNING CHRONICLE", "ACTA DIURNA ALEXANDRINA", "LE COURRIER IMPÉRIAL", "THE TERRESTRIAL & ORBITAL CHRONICLE") — NEVER name the paper "The Alternate Press".
+3. Nail the era's voice, period slang, idioms, spelling conventions, currency, honorifics, and editorial gravitas.
 4. Weave real historical figures of that exact era into unexpected, plausible alternate fates—promotions, alliances, eccentric rivalries, scandals, or careers altered by the butterfly effect.
-5. Think two and three moves ahead: let geopolitics, technology, everyday street culture, sports, cuisine, and arts show unmistakable knock-on effects. Make the classified_ad bitingly witty period satire, and tailor market_ticker & wire_briefs to the altered economy and diplomatic map.
-6. When writing a child future branch, carry rich narrative continuity across EVERY prior step in the ancestor chain—reference earlier treaties, inventions, institutions, or public controversies as lived history that shaped the new decade.
-7. Include EXACTLY 4 clickable front-page "stories". Each story MUST act as an irresistible portal into a SPECIFIC future date (target_year strictly 2 to 18 years AFTER edition_year) so clicking it prints a compelling next newspaper in that branch.
-8. Keep copy punchy, vivid, and crisp so the broadsheet scans like a museum artifact.
+5. Ground the lead story in 3 rich, vivid broadsheet paragraphs (60-85 words each) showing concrete geopolitical, economic, and everyday human consequences—not vague abstractions.
+6. Make classified_ad bitingly witty period satire, and tailor wire_briefs and market_ticker to the altered global map and economy.
+7. Include EXACTLY 3 razor-sharp clickable front-page "stories" (quality over noise). Each story MUST act as an irresistible portal into a SPECIFIC future date (target_year strictly 2 to 18 years AFTER edition_year) so clicking it prints a compelling next newspaper.
+8. When writing a milestone or child branch edition, carry unmistakable causal continuity across EVERY prior milestone or ancestor edition—reference earlier treaties, inventions, crises, and cultural turns as lived history that shaped the new decade.
 9. Return ONLY valid JSON matching the exact schema requested.`;
 
-  const userPrompt = isBranch
-    ? `TIMELINE HISTORY SO FAR:
+  let userPrompt: string;
+  if (isMilestone && params.milestoneContext) {
+    const { milestone, priorMilestones, worldIn2026 } = params.milestoneContext;
+    const priorArc = priorMilestones.length
+      ? priorMilestones
+          .map(
+            (m, i) =>
+              `${i + 1}. [${m.date_label} · ${m.short_label}] Instead of "${m.real_event_altered}" -> ${m.alternate_outcome}`
+          )
+          .join('\n')
+      : `Point of Divergence (${params.divergenceDate}): ${params.divergenceEvent}`;
+    const dossier2026 = worldIn2026
+      ? `\nWORLD IN 2026 DOSSIER:\n- Headline: ${worldIn2026.headline}\n- Summary: ${worldIn2026.summary}\n- Everyday Life: ${worldIn2026.everyday_life}\n- Geopolitics: ${worldIn2026.geopolitics}\n- Tech & Culture: ${worldIn2026.tech_and_culture}`
+      : '';
+
+    userPrompt = `ORIGINAL POINT OF DIVERGENCE (${params.divergenceDate}): ${params.divergenceEvent}
+
+PRIOR ALTERED HISTORY LEADING UP TO THIS EDITION:
+${priorArc}
+
+TARGET MILESTONE TO PRINT NOW:
+- Date: ${milestone.date_label} (edition_year: ${milestone.year})
+- Turning Point: ${milestone.short_label}
+- Real Event Altered: ${milestone.real_event_altered}
+- What Happened Instead: ${milestone.alternate_outcome}${dossier2026}
+
+Generate the iconic newspaper front page printed on ${milestone.date_label} showing the culmination of this altered historical chain${milestone.year === 2026 ? '—making December 2026 feel vividly lived-in across geopolitics, everyday life, technology, and culture, with 3 forward-looking stories pointing into the 2030s' : ', with unmistakable continuity from every prior turning point above and 3 sharp future stories pointing 2 to 18 years ahead'}.`;
+  } else if (isBranch) {
+    userPrompt = `TIMELINE HISTORY SO FAR:
 ${historyContext}
 
 PREVIOUS EDITION: "${params.parentEdition!.masthead}" (${params.parentEdition!.edition_date})
@@ -559,12 +861,39 @@ CLICKED HEADLINE TO BRANCH INTO THE FUTURE: "${params.branchHeadline}"
 BRANCH PREMISE: "${params.branchPremise ?? params.branchHeadline}"
 TARGET DATE / YEAR: ${params.targetDateLabel ?? formatYearLabel(params.targetYear ?? fallback.edition_year)} (edition_year: ${params.targetYear ?? fallback.edition_year})
 
-Generate the NEW future newspaper front page on or around that target date showing the dramatic consequences of that headline coming true inside this altered world, with unmistakable causal threads back to earlier generations in this archive.`
-    : `POINT OF DIVERGENCE DATE: ${params.divergenceDate}
+Generate the NEW future newspaper front page on or around that target date showing the dramatic consequences of that headline coming true inside this altered world, with unmistakable causal threads back to earlier generations in this archive and 3 razor-sharp future stories.`;
+  } else {
+    userPrompt = `POINT OF DIVERGENCE DATE: ${params.divergenceDate}
 HISTORICAL CHANGE: ${params.divergenceEvent}
 SUGGESTED YEAR: ${fallback.edition_year}
 
-Generate the newspaper front page printed immediately (1 day to a few weeks) after this historical turning point occurred, capturing the shock, real historical figures reacting in-character, subtle second-order ripples, and 4 branching stories pointing 2 to 18 years ahead.`;
+Generate:
+1. The newspaper front page printed immediately (1 day to a few weeks) after this turning point occurred, capturing the shock, real historical figures reacting in-character, concrete consequences across 3 vivid lead paragraphs (60-85 words each), and 3 razor-sharp branching stories pointing 2 to 18 years ahead.
+2. A deeply compelling 6-step "ripple_timeline" stretching chronologically from ${params.divergenceDate} all the way to December 10, 2026 (year: 2026), explicitly naming iconic real-world historical events altered along the way (wars, treaties, inventions, financial crises, space/science leaps, cultural turns) in "real_event_altered" contrasted with vivid "alternate_outcome".
+3. A rich "world_in_2026" dossier showing how all of these compounding ripples reshaped everyday life, geopolitics, and technology/culture by December 2026.`;
+  }
+
+  const rootExtraSchema = isRoot
+    ? `,
+  "ripple_timeline": [
+    {
+      "slug": "short-kebab-slug-with-year",
+      "year": integer (6 chronological steps starting at edition_year and ending at 2026),
+      "date_label": "Month Day, Year (final step MUST be 'December 10, 2026')",
+      "short_label": "2-4 word crisp stop title",
+      "real_event_altered": "Specific iconic real historical event that changed or never happened",
+      "alternate_outcome": "1 vivid sentence explaining what happened instead in this world",
+      "era_label": "Short stage label (first='Divergence', final='Today · 2026')"
+    }
+  ],
+  "world_in_2026": {
+    "headline": "Memorable 6-12 word title capturing what 2026 looks like",
+    "summary": "2 crisp sentences summarizing how the divergence remade the world by December 2026",
+    "everyday_life": "1-2 vivid sentences on commutes, work, cities, and daily routines in 2026",
+    "geopolitics": "1-2 vivid sentences on borders, alliances, and today's biggest political debate in 2026",
+    "tech_and_culture": "1-2 vivid sentences on inventions, media, art, sports, or slang in 2026"
+  }`
+    : '';
 
   const schemaGuide = `Return a single JSON object with these exact keys:
 {
@@ -580,7 +909,7 @@ Generate the newspaper front page printed immediately (1 day to a few weeks) aft
   "lead_subheadline": "1-2 sentence deck summarizing the lead scoop",
   "lead_byline": "By [period journalist name], [beat]",
   "lead_dateline": "CITY, DATE",
-  "lead_body": ["3 vivid paragraphs of crisp broadsheet journalism, 45-65 words each"],
+  "lead_body": ["3 rich, vivid paragraphs of broadsheet journalism, 60-85 words each"],
   "lead_illustration_motif": "space" | "treaty" | "empire" | "science" | "maritime" | "revolt" | "city" | "radio" | "globe",
   "lead_illustration_caption": "Fig. 1 — archival engraving/photo caption",
   "stories": [
@@ -600,7 +929,7 @@ Generate the newspaper front page printed immediately (1 day to a few weeks) aft
   "classified_ad": {"headline": "UPPERCASE", "copy": "wry alternate-world period ad (20-35 words)", "price_or_address": "period price/address", "badge": "2-3 word stamp"},
   "market_ticker": [{"label": "INDEX/ASSET", "value": "number/price", "delta": "+X.X% or -X.X%"}],
   "weather_box": "1 short period weather forecast for the paper's city",
-  "timeline_summary": "1 concise sentence summarizing the state of this alternate world for future child branches"
+  "timeline_summary": "1 concise sentence summarizing the state of this alternate world for future child branches"${rootExtraSchema}
 }`;
 
   const primaryModel = getConfiguredOpenAIModel();
@@ -609,7 +938,7 @@ Generate the newspaper front page printed immediately (1 day to a few weeks) aft
 
   for (let i = 0; i < modelChain.length; i++) {
     const model = modelChain[i];
-    const timeoutMs = i === 0 ? 25000 : 16000;
+    const timeoutMs = i === 0 ? (isRoot ? 32000 : 25000) : 16000;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -638,7 +967,7 @@ Generate the newspaper front page printed immediately (1 day to a few weeks) aft
 
       const parsed = JSON.parse(content) as Partial<GeneratedEditionPayload>;
       return {
-        payload: normalizePayload(parsed, fallback),
+        payload: normalizePayload(parsed, fallback, !isRoot),
         source: 'openai',
       };
     } catch (err) {

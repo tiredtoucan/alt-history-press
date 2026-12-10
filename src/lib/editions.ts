@@ -6,7 +6,48 @@ import {
   generateNewspaperEdition,
   slugify,
 } from '@/lib/generator';
-import type { Edition, LetterToEditor, StoryItem } from '@/types/newspaper';
+import type {
+  Edition,
+  LetterToEditor,
+  RippleMilestone,
+  StoryItem,
+  WorldIn2026,
+} from '@/types/newspaper';
+
+function normalizeEdition(raw: unknown): Edition {
+  const row = raw as Edition & {
+    ripple_timeline?: unknown;
+    world_in_2026?: unknown;
+  };
+  const rippleTimeline = Array.isArray(row.ripple_timeline)
+    ? (row.ripple_timeline as RippleMilestone[])
+    : [];
+  const raw2026 = row.world_in_2026 as Partial<WorldIn2026> | null | undefined;
+  const worldIn2026: WorldIn2026 | null =
+    raw2026 &&
+    typeof raw2026 === 'object' &&
+    typeof raw2026.headline === 'string' &&
+    raw2026.headline.trim().length > 0
+      ? {
+          headline: raw2026.headline.trim(),
+          summary: typeof raw2026.summary === 'string' ? raw2026.summary.trim() : '',
+          everyday_life:
+            typeof raw2026.everyday_life === 'string' ? raw2026.everyday_life.trim() : '',
+          geopolitics:
+            typeof raw2026.geopolitics === 'string' ? raw2026.geopolitics.trim() : '',
+          tech_and_culture:
+            typeof raw2026.tech_and_culture === 'string'
+              ? raw2026.tech_and_culture.trim()
+              : '',
+        }
+      : null;
+
+  return {
+    ...row,
+    ripple_timeline: rippleTimeline,
+    world_in_2026: worldIn2026,
+  };
+}
 
 export async function getFeaturedRootEditions(): Promise<Edition[]> {
   const supabase = createSupabaseServerClient();
@@ -23,7 +64,7 @@ export async function getFeaturedRootEditions(): Promise<Edition[]> {
     console.error('getFeaturedRootEditions error:', error);
     return [];
   }
-  return (data ?? []) as Edition[];
+  return (data ?? []).map(normalizeEdition);
 }
 
 export async function getRecentEditions(limit = 20): Promise<Edition[]> {
@@ -38,7 +79,7 @@ export async function getRecentEditions(limit = 20): Promise<Edition[]> {
     console.error('getRecentEditions error:', error);
     return [];
   }
-  return (data ?? []) as Edition[];
+  return (data ?? []).map(normalizeEdition);
 }
 
 export async function getEditionBySlug(slug: string): Promise<Edition | null> {
@@ -53,7 +94,7 @@ export async function getEditionBySlug(slug: string): Promise<Edition | null> {
     console.error('getEditionBySlug error:', error);
     return null;
   }
-  return (data as Edition | null) ?? null;
+  return data ? normalizeEdition(data) : null;
 }
 
 export async function getEditionById(id: string): Promise<Edition | null> {
@@ -68,7 +109,7 @@ export async function getEditionById(id: string): Promise<Edition | null> {
     console.error('getEditionById error:', error);
     return null;
   }
-  return (data as Edition | null) ?? null;
+  return data ? normalizeEdition(data) : null;
 }
 
 export async function getTimelineTree(rootId: string): Promise<Edition[]> {
@@ -84,7 +125,7 @@ export async function getTimelineTree(rootId: string): Promise<Edition[]> {
     console.error('getTimelineTree error:', error);
     return [];
   }
-  return (data ?? []) as Edition[];
+  return (data ?? []).map(normalizeEdition);
 }
 
 export async function getLettersForEdition(editionId: string): Promise<LetterToEditor[]> {
@@ -198,10 +239,10 @@ export async function createOrFetchRootEdition(params: {
     .maybeSingle();
 
   if (existing) {
-    return { edition: existing as Edition, cached: true };
+    return { edition: normalizeEdition(existing), cached: true };
   }
 
-  // 2. Generate fresh alternate-history front page
+  // 2. Generate fresh alternate-history front page + 6-step ripple timeline to 2026
   const { payload, source } = await generateNewspaperEdition({
     divergenceDate,
     divergenceEvent,
@@ -222,6 +263,8 @@ export async function createOrFetchRootEdition(params: {
       divergence_date: divergenceDate,
       divergence_event: divergenceEvent,
       ...payload,
+      ripple_timeline: payload.ripple_timeline ?? [],
+      world_in_2026: payload.world_in_2026 ?? {},
       is_featured: false,
       generation_source: source,
     })
@@ -236,12 +279,12 @@ export async function createOrFetchRootEdition(params: {
       .eq('cache_key', cacheKey)
       .maybeSingle();
     if (raced) {
-      return { edition: raced as Edition, cached: true };
+      return { edition: normalizeEdition(raced), cached: true };
     }
     throw new Error(`Failed to persist root edition: ${error.message}`);
   }
 
-  return { edition: inserted as Edition, cached: false };
+  return { edition: normalizeEdition(inserted), cached: false };
 }
 
 export async function createOrFetchBranchEdition(params: {
@@ -270,13 +313,14 @@ export async function createOrFetchBranchEdition(params: {
     .maybeSingle();
 
   if (existing) {
-    return { edition: existing as Edition, cached: true };
+    return { edition: normalizeEdition(existing), cached: true };
   }
 
   // 2. Gather ancestor chain for deep narrative continuity
   const rootId = parent.root_edition_id ?? parent.id;
   const tree = await getTimelineTree(rootId);
   const byId = new Map(tree.map((e) => [e.id, e]));
+  const rootEdition = byId.get(rootId) ?? parent;
   const chain: Edition[] = [];
   let cursor: Edition | undefined = parent;
   while (cursor && chain.length < 10) {
@@ -287,6 +331,12 @@ export async function createOrFetchBranchEdition(params: {
   const ancestorSummaries = chain.map(
     (e) => `[${e.edition_date}] ${e.lead_headline} — ${e.timeline_summary}`
   );
+
+  const inheritedTimeline =
+    parent.ripple_timeline.length > 0
+      ? parent.ripple_timeline
+      : rootEdition.ripple_timeline;
+  const inheritedWorld2026 = parent.world_in_2026 ?? rootEdition.world_in_2026;
 
   // 3. Generate child future edition
   const { payload, source } = await generateNewspaperEdition({
@@ -315,6 +365,8 @@ export async function createOrFetchBranchEdition(params: {
       divergence_date: parent.divergence_date,
       divergence_event: parent.divergence_event,
       ...payload,
+      ripple_timeline: inheritedTimeline,
+      world_in_2026: inheritedWorld2026 ?? {},
       is_featured: false,
       generation_source: source,
     })
@@ -328,10 +380,123 @@ export async function createOrFetchBranchEdition(params: {
       .eq('cache_key', cacheKey)
       .maybeSingle();
     if (raced) {
-      return { edition: raced as Edition, cached: true };
+      return { edition: normalizeEdition(raced), cached: true };
     }
     throw new Error(`Failed to persist branch edition: ${error.message}`);
   }
 
-  return { edition: inserted as Edition, cached: false };
+  return { edition: normalizeEdition(inserted), cached: false };
+}
+
+export async function createOrFetchMilestoneEdition(params: {
+  rootEditionId: string;
+  milestoneSlug: string;
+}): Promise<{ edition: Edition; cached: boolean }> {
+  const supabase = createSupabaseServerClient();
+  const rootOrNode = await getEditionById(params.rootEditionId);
+  if (!rootOrNode) {
+    throw new Error('Root edition not found in archive.');
+  }
+
+  const rootId = rootOrNode.root_edition_id ?? rootOrNode.id;
+  const tree = await getTimelineTree(rootId);
+  const rootEdition = tree.find((e) => e.id === rootId) ?? rootOrNode;
+
+  const milestones = rootEdition.ripple_timeline;
+  const targetSlug = params.milestoneSlug.trim();
+  const milestoneIndex = milestones.findIndex((m) => m.slug === targetSlug);
+  if (milestoneIndex === -1) {
+    throw new Error('Milestone not found on this timeline.');
+  }
+
+  const milestone = milestones[milestoneIndex];
+
+  // If the selected milestone is the root divergence year itself, return root instantly
+  if (milestone.year === rootEdition.edition_year) {
+    return { edition: rootEdition, cached: true };
+  }
+
+  const cacheKey = buildBranchCacheKey(rootEdition.id, milestone.slug);
+
+  // 1. Check loaded timelineTree for an already-printed edition matching this milestone
+  const existingInTree = tree.find(
+    (e) => e.parent_headline_slug === milestone.slug || e.cache_key === cacheKey
+  );
+  if (existingInTree) {
+    return { edition: existingInTree, cached: true };
+  }
+
+  // 2. Check Postgres cache directly (guards against concurrent inserts or non-root parents)
+  const { data: existingByCache } = await supabase
+    .from('editions')
+    .select('*')
+    .eq('cache_key', cacheKey)
+    .maybeSingle();
+
+  if (existingByCache) {
+    return { edition: normalizeEdition(existingByCache), cached: true };
+  }
+
+  // 3. Generate milestone front page carrying the full prior ripple chain + 2026 world dossier
+  const priorMilestones = milestones.slice(0, milestoneIndex);
+  const ancestorSummaries = priorMilestones.map(
+    (m) => `[${m.date_label}] ${m.short_label} — ${m.alternate_outcome}`
+  );
+
+  const { payload, source } = await generateNewspaperEdition({
+    divergenceDate: rootEdition.divergence_date,
+    divergenceEvent: rootEdition.divergence_event,
+    targetYear: milestone.year,
+    targetDateLabel: milestone.date_label,
+    parentEdition: rootEdition,
+    branchHeadline: milestone.short_label,
+    branchPremise: milestone.alternate_outcome,
+    ancestorSummaries,
+    milestoneContext: {
+      milestone,
+      priorMilestones,
+      worldIn2026: rootEdition.world_in_2026,
+    },
+  });
+
+  const shortHash = crypto.randomBytes(3).toString('hex');
+  const slug = `${payload.edition_year}-${slugify(payload.lead_headline, 36)}-${shortHash}`;
+
+  const { data: inserted, error } = await supabase
+    .from('editions')
+    .insert({
+      slug,
+      root_edition_id: rootEdition.id,
+      parent_edition_id: rootEdition.id,
+      parent_headline_slug: milestone.slug,
+      cache_key: cacheKey,
+      depth: 1,
+      divergence_date: rootEdition.divergence_date,
+      divergence_event: rootEdition.divergence_event,
+      ...payload,
+      ripple_timeline: rootEdition.ripple_timeline,
+      world_in_2026: rootEdition.world_in_2026 ?? {},
+      is_featured: false,
+      generation_source: source,
+    })
+    .select('*')
+    .single();
+
+  if (error) {
+    // Handle concurrent insert race on cache_key or (parent_edition_id, parent_headline_slug)
+    const { data: raced } = await supabase
+      .from('editions')
+      .select('*')
+      .or(
+        `cache_key.eq.${cacheKey},and(parent_edition_id.eq.${rootEdition.id},parent_headline_slug.eq.${milestone.slug})`
+      )
+      .limit(1)
+      .maybeSingle();
+    if (raced) {
+      return { edition: normalizeEdition(raced), cached: true };
+    }
+    throw new Error(`Failed to persist milestone edition: ${error.message}`);
+  }
+
+  return { edition: normalizeEdition(inserted), cached: false };
 }

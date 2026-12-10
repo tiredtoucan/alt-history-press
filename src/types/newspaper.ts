@@ -48,6 +48,24 @@ export interface MarketItem {
   delta: string;
 }
 
+export interface RippleMilestone {
+  slug: string;
+  year: number;
+  date_label: string;
+  short_label: string;
+  real_event_altered: string;
+  alternate_outcome: string;
+  era_label: string;
+}
+
+export interface WorldIn2026 {
+  headline: string;
+  summary: string;
+  everyday_life: string;
+  geopolitics: string;
+  tech_and_culture: string;
+}
+
 export interface Edition {
   id: string;
   slug: string;
@@ -79,6 +97,8 @@ export interface Edition {
   market_ticker: MarketItem[];
   weather_box: string;
   timeline_summary: string;
+  ripple_timeline: RippleMilestone[];
+  world_in_2026: WorldIn2026 | null;
   is_featured: boolean;
   generation_source: GenerationSource;
   views_count: number;
@@ -117,4 +137,6 @@ export interface GeneratedEditionPayload {
   market_ticker: MarketItem[];
   weather_box: string;
   timeline_summary: string;
+  ripple_timeline: RippleMilestone[];
+  world_in_2026: WorldIn2026 | null;
 }
