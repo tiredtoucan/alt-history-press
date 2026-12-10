@@ -125,6 +125,62 @@ export async function getArchiveStats(): Promise<{
   };
 }
 
+const DEFAULT_FEATURED_SLUG = '1969-two-flags-one-tea-kettle-moon';
+
+export interface EditionContext {
+  activeEdition: Edition | null;
+  featuredRoots: Edition[];
+  recentEditions: Edition[];
+  timelineTree: Edition[];
+  letters: LetterToEditor[];
+  stats: {
+    totalEditions: number;
+    totalRoots: number;
+    totalBranches: number;
+  };
+}
+
+export async function getEditionContext(slug?: string): Promise<EditionContext> {
+  const targetSlug = slug?.trim();
+
+  const [requestedEdition, featuredRoots, recentEditions, stats] = await Promise.all([
+    targetSlug ? getEditionBySlug(targetSlug) : getEditionBySlug(DEFAULT_FEATURED_SLUG),
+    getFeaturedRootEditions(),
+    getRecentEditions(20),
+    getArchiveStats(),
+  ]);
+
+  const activeEdition = targetSlug
+    ? requestedEdition
+    : requestedEdition ?? featuredRoots[0] ?? recentEditions[0] ?? null;
+
+  if (!activeEdition) {
+    return {
+      activeEdition: null,
+      featuredRoots,
+      recentEditions,
+      timelineTree: [],
+      letters: [],
+      stats,
+    };
+  }
+
+  const rootId = activeEdition.root_edition_id ?? activeEdition.id;
+  const [tree, letters] = await Promise.all([
+    getTimelineTree(rootId),
+    getLettersForEdition(activeEdition.id),
+  ]);
+
+  return {
+    activeEdition,
+    featuredRoots,
+    recentEditions,
+    timelineTree: tree.length > 0 ? tree : [activeEdition],
+    letters,
+    stats,
+  };
+}
+
 export async function createOrFetchRootEdition(params: {
   divergenceDate: string;
   divergenceEvent: string;

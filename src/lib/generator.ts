@@ -282,7 +282,10 @@ function normalizePayload(
     city: raw.city?.trim().toUpperCase() || fallback.city,
     price_stamp: raw.price_stamp?.trim().toUpperCase() || fallback.price_stamp,
     volume_issue: raw.volume_issue?.trim().toUpperCase() || fallback.volume_issue,
-    lead_headline: raw.lead_headline?.trim() || fallback.lead_headline,
+    lead_headline:
+      typeof raw.lead_headline === 'string' && raw.lead_headline.trim().length >= 3
+        ? raw.lead_headline.trim().slice(0, 220)
+        : fallback.lead_headline,
     lead_subheadline: raw.lead_subheadline?.trim() || fallback.lead_subheadline,
     lead_byline: raw.lead_byline?.trim() || fallback.lead_byline,
     lead_dateline: raw.lead_dateline?.trim().toUpperCase() || fallback.lead_dateline,

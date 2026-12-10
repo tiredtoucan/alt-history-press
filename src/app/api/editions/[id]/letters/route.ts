@@ -1,5 +1,22 @@
 import { NextResponse } from 'next/server';
+import { getLettersForEdition } from '@/lib/editions';
 import { createSupabaseServerClient } from '@/lib/supabase';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await context.params;
+    const letters = await getLettersForEdition(id);
+    return NextResponse.json({ letters });
+  } catch (err) {
+    console.error('GET /api/editions/[id]/letters error:', err);
+    return NextResponse.json({ error: 'Unable to load letters.' }, { status: 500 });
+  }
+}
 
 export async function POST(
   request: Request,
