@@ -7,26 +7,6 @@ export interface ArchivalPlateProps {
   eraStyle: EraStyle;
 }
 
-const PLATE_LABELS: Record<EraStyle, string> = {
-  parchment: "TABULA I · WOODBLOCK FOLIO",
-  victorian: "PLATE I · STEEL ENGRAVING",
-  midcentury: "FIG. 1 · ARCHIVAL HALFTONE",
-  latecentury: "WIREPHOTO · ARCHIVE PLATE",
-  modern: "EDITION PLATE · VECTOR ETCHING",
-};
-
-const MOTIF_SUBLABELS: Record<IllustrationMotif, string> = {
-  space: "ORBITAL SURVEY",
-  treaty: "DIPLOMATIC ARCHIVE",
-  empire: "IMPERIAL CHRONICLE",
-  science: "NATURAL PHILOSOPHY",
-  maritime: "ADMIRALTY TELEGRAPH",
-  revolt: "DISPATCH FROM THE SQUARE",
-  city: "METROPOLITAN PANORAMA",
-  radio: "WIRELESS BROADCAST",
-  globe: "WORLD CARTOGRAPHY",
-};
-
 export function ArchivalPlate({ motif, caption, eraStyle }: ArchivalPlateProps) {
   const rawId = useId();
   const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
@@ -38,7 +18,7 @@ export function ArchivalPlate({ motif, caption, eraStyle }: ArchivalPlateProps) 
   const frameClipId = `frame-clip-${uid}`;
 
   return (
-    <figure className="mb-5">
+    <figure className="mb-6" data-era={eraStyle}>
       <div className="relative border border-[var(--rule-strong)] bg-[var(--paper-inset)] p-1.5 sm:p-2">
         {/* Engraved corner registration marks */}
         <span
@@ -60,12 +40,6 @@ export function ArchivalPlate({ motif, caption, eraStyle }: ArchivalPlateProps) 
 
         {/* Inner hairline plate frame */}
         <div className="relative overflow-hidden border border-[var(--rule-strong)]/70 bg-[var(--paper-bg)]">
-          {/* Top micro-folio header bar inside frame */}
-          <div className="flex items-center justify-between border-b border-[var(--rule-hairline)] bg-[var(--paper-inset)]/80 px-2.5 py-1 font-mono text-[10px] tracking-[0.14em] text-[var(--ink-muted)] uppercase">
-            <span>{PLATE_LABELS[eraStyle]}</span>
-            <span className="hidden sm:inline">{MOTIF_SUBLABELS[motif]}</span>
-          </div>
-
           <svg
             viewBox="0 0 480 220"
             className="block h-auto w-full text-[var(--ink-primary)]"
