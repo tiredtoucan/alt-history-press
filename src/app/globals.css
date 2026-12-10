@@ -1,26 +1,362 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* ==========================================================================
+   THE ALTERNATE PRESS — ARCHIVAL BROADSHEET DESIGN TOKENS
+   5 Era-Adaptive Paper & Ink Themes via [data-era="..."]
+   ========================================================================== */
+
+:root,
+[data-era="midcentury"] {
+  --paper-canvas: #e8dfd0;
+  --paper-bg: #f5efe1;
+  --paper-elevated: #faf5ea;
+  --paper-inset: #ece3d1;
+  --paper-tint: rgba(155, 28, 28, 0.055);
+  --ink-primary: #151311;
+  --ink-secondary: #2e2924;
+  --ink-muted: #5d554a;
+  --rule-strong: #151311;
+  --rule-hairline: rgba(21, 19, 17, 0.22);
+  --accent: #9b1c1c;
+  --accent-hover: #7c1414;
+  --accent-soft: rgba(155, 28, 28, 0.1);
+  --accent-ink: #faf5ea;
+  --archive-green: #165940;
+  --archive-green-soft: rgba(22, 89, 64, 0.11);
+  --brass: #8c621b;
+  --brass-soft: rgba(140, 98, 27, 0.13);
+  --masthead-font: var(--font-blackletter), "UnifrakturMaguntia", Georgia, serif;
+  --masthead-tracking: 0.015em;
+  --masthead-transform: none;
+  --plate-tint: #9b1c1c;
+  --grain-opacity: 0.34;
+}
+
+[data-era="parchment"] {
+  --paper-canvas: #dfd0b0;
+  --paper-bg: #efe3c8;
+  --paper-elevated: #f6ecd7;
+  --paper-inset: #e4d4b3;
+  --paper-tint: rgba(138, 51, 25, 0.065);
+  --ink-primary: #231a10;
+  --ink-secondary: #3c2e1f;
+  --ink-muted: #69543c;
+  --rule-strong: #2b1f12;
+  --rule-hairline: rgba(35, 26, 16, 0.25);
+  --accent: #8a3319;
+  --accent-hover: #6d2611;
+  --accent-soft: rgba(138, 51, 25, 0.11);
+  --accent-ink: #f7eedb;
+  --archive-green: #22543a;
+  --archive-green-soft: rgba(34, 84, 58, 0.12);
+  --brass: #8a5e14;
+  --brass-soft: rgba(138, 94, 20, 0.15);
+  --masthead-font: var(--font-headline), "Playfair Display", Georgia, serif;
+  --masthead-tracking: 0.12em;
+  --masthead-transform: uppercase;
+  --plate-tint: #8a3319;
+  --grain-opacity: 0.42;
+}
+
+[data-era="victorian"] {
+  --paper-canvas: #e5dac7;
+  --paper-bg: #f3ebdc;
+  --paper-elevated: #f9f3e7;
+  --paper-inset: #e8ddc8;
+  --paper-tint: rgba(125, 29, 36, 0.055);
+  --ink-primary: #171411;
+  --ink-secondary: #312a24;
+  --ink-muted: #60564b;
+  --rule-strong: #171411;
+  --rule-hairline: rgba(23, 20, 17, 0.24);
+  --accent: #7d1d24;
+  --accent-hover: #5e1319;
+  --accent-soft: rgba(125, 29, 36, 0.1);
+  --accent-ink: #faf3e7;
+  --archive-green: #195642;
+  --archive-green-soft: rgba(25, 86, 66, 0.11);
+  --brass: #87601c;
+  --brass-soft: rgba(135, 96, 28, 0.14);
+  --masthead-font: var(--font-blackletter), "UnifrakturMaguntia", Georgia, serif;
+  --masthead-tracking: 0.02em;
+  --masthead-transform: none;
+  --plate-tint: #7d1d24;
+  --grain-opacity: 0.38;
+}
+
+[data-era="latecentury"] {
+  --paper-canvas: #e8e4da;
+  --paper-bg: #f7f4ec;
+  --paper-elevated: #fcfaf4;
+  --paper-inset: #ede9de;
+  --paper-tint: rgba(29, 62, 110, 0.055);
+  --ink-primary: #14181f;
+  --ink-secondary: #2a313d;
+  --ink-muted: #586170;
+  --rule-strong: #14181f;
+  --rule-hairline: rgba(20, 24, 31, 0.2);
+  --accent: #1d3e6e;
+  --accent-hover: #142d52;
+  --accent-soft: rgba(29, 62, 110, 0.1);
+  --accent-ink: #f7f4ec;
+  --archive-green: #145b47;
+  --archive-green-soft: rgba(20, 91, 71, 0.11);
+  --brass: #7f6020;
+  --brass-soft: rgba(127, 96, 32, 0.12);
+  --masthead-font: var(--font-headline), "Playfair Display", Georgia, serif;
+  --masthead-tracking: 0.06em;
+  --masthead-transform: uppercase;
+  --plate-tint: #1d3e6e;
+  --grain-opacity: 0.24;
+}
+
+[data-era="modern"] {
+  --paper-canvas: #ebeae6;
+  --paper-bg: #f8f7f4;
+  --paper-elevated: #ffffff;
+  --paper-inset: #efeee9;
+  --paper-tint: rgba(180, 35, 24, 0.05);
+  --ink-primary: #111317;
+  --ink-secondary: #262a33;
+  --ink-muted: #5b616e;
+  --rule-strong: #111317;
+  --rule-hairline: rgba(17, 19, 23, 0.18);
+  --accent: #b42318;
+  --accent-hover: #911b12;
+  --accent-soft: rgba(180, 35, 24, 0.09);
+  --accent-ink: #ffffff;
+  --archive-green: #125c42;
+  --archive-green-soft: rgba(18, 92, 66, 0.1);
+  --brass: #8a6116;
+  --brass-soft: rgba(138, 97, 22, 0.12);
+  --masthead-font: var(--font-headline), "Playfair Display", Georgia, serif;
+  --masthead-tracking: -0.015em;
+  --masthead-transform: none;
+  --plate-tint: #b42318;
+  --grain-opacity: 0.18;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--paper-canvas);
+  --color-foreground: var(--ink-primary);
+  --color-paper: var(--paper-bg);
+  --color-ink: var(--ink-primary);
+  --color-accent: var(--accent);
+  --font-blackletter: var(--font-blackletter), "UnifrakturMaguntia", Georgia, serif;
+  --font-headline: var(--font-headline), "Playfair Display", Georgia, serif;
+  --font-body: var(--font-body), "Newsreader", Georgia, serif;
+  --font-serif: var(--font-body), "Newsreader", Georgia, serif;
+  --font-sans: var(--font-body), "Newsreader", Georgia, serif;
+  --font-mono: var(--font-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--paper-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-body), "Newsreader", Georgia, serif;
+  text-rendering: optimizeLegibility;
+}
+
+/* ==========================================================================
+   PURE-CSS ARCHIVAL PAPER GRAIN & BROADSHEET TEXTURES (No external URLs)
+   ========================================================================== */
+
+.newsprint-grain {
+  position: relative;
+  background-color: var(--paper-bg);
+  background-image:
+    radial-gradient(rgba(21, 19, 17, 0.045) 0.65px, transparent 0.65px),
+    radial-gradient(rgba(120, 92, 52, 0.04) 0.55px, transparent 0.55px),
+    repeating-linear-gradient(
+      0deg,
+      rgba(21, 19, 17, 0.012) 0px,
+      rgba(21, 19, 17, 0.012) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      transparent 18%,
+      transparent 82%,
+      rgba(35, 26, 16, 0.04) 100%
+    );
+  background-size: 9px 9px, 15px 15px, 100% 4px, 100% 100%;
+  background-position: 0 0, 4px 6px, 0 0, 0 0;
+}
+
+.desk-backdrop {
+  background-color: var(--paper-canvas);
+  background-image:
+    radial-gradient(rgba(21, 19, 17, 0.05) 0.75px, transparent 0.75px),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      transparent 55%,
+      rgba(21, 19, 17, 0.05) 100%
+    );
+  background-size: 14px 14px, 100% 100%;
+}
+
+/* Stacked broadsheet paper depth */
+.newsprint-shadow {
+  box-shadow:
+    0 1px 0 rgba(21, 19, 17, 0.18),
+    0 6px 0 -3px var(--paper-inset),
+    0 6px 0 -2px rgba(21, 19, 17, 0.16),
+    0 12px 0 -6px var(--paper-canvas),
+    0 12px 0 -5px rgba(21, 19, 17, 0.12),
+    0 24px 48px -18px rgba(17, 15, 12, 0.22);
+}
+
+/* ==========================================================================
+   AUTHENTIC BROADSHEET TYPOGRAPHIC RULES & DROP CAPS
+   ========================================================================== */
+
+.broadsheet-double-rule {
+  border-top: 3px solid var(--rule-strong);
+  border-bottom: 1px solid var(--rule-strong);
+  padding-top: 2px;
+  height: 0;
+}
+
+.broadsheet-double-rule-top {
+  border-top: 3px solid var(--rule-strong);
+  box-shadow: inset 0 2px 0 0 var(--paper-bg), inset 0 3px 0 0 var(--rule-strong);
+}
+
+.broadsheet-double-rule-bottom {
+  border-bottom: 3px solid var(--rule-strong);
+  box-shadow: inset 0 -2px 0 0 var(--paper-bg), inset 0 -3px 0 0 var(--rule-strong);
+}
+
+.masthead-title {
+  font-family: var(--masthead-font);
+  letter-spacing: var(--masthead-tracking);
+  text-transform: var(--masthead-transform);
+}
+
+.drop-cap::first-letter {
+  float: left;
+  font-family: var(--font-headline), "Playfair Display", Georgia, serif;
+  font-weight: 900;
+  font-size: 3.6rem;
+  line-height: 0.78;
+  padding: 0.22rem 0.55rem 0.12rem 0.05rem;
+  margin-top: 0.08rem;
+  color: var(--ink-primary);
+}
+
+[data-era="parchment"] .drop-cap::first-letter {
+  color: var(--accent);
+}
+
+/* Newspaper prose columns with crisp hairline divider */
+.broadsheet-columns {
+  column-count: 1;
+}
+
+@media (min-width: 768px) {
+  .broadsheet-columns {
+    column-count: 2;
+    column-gap: 2rem;
+    column-rule: 1px solid var(--rule-hairline);
+  }
+}
+
+/* ==========================================================================
+   PRESSROOM ANIMATIONS (Stamps, Rotary Spinner, Live Wire Marquee)
+   ========================================================================== */
+
+@keyframes press-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.08) rotate(-1.5deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.985) rotate(0.3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes edition-unfold {
+  0% {
+    opacity: 0.45;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rotary-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes wire-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes press-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+.animate-press-stamp {
+  animation: press-stamp 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-edition-unfold {
+  animation: edition-unfold 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-rotary-spin {
+  animation: rotary-spin 1.8s linear infinite;
+}
+
+.animate-wire-marquee {
+  display: flex;
+  width: max-content;
+  animation: wire-marquee 42s linear infinite;
+}
+
+.animate-wire-marquee:hover {
+  animation-play-state: paused;
+}
+
+.animate-press-progress {
+  animation: press-progress 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-press-stamp,
+  .animate-edition-unfold,
+  .animate-rotary-spin,
+  .animate-wire-marquee,
+  .animate-press-progress {
+    animation: none !important;
+  }
 }

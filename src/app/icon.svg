@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="The Alternate Press">
+  <!-- Warm broadsheet newsprint base -->
+  <rect x="0" y="0" width="64" height="64" rx="8" fill="#F5EFE1" />
+  <!-- Subtle aged paper vignette frame -->
+  <rect x="2.5" y="2.5" width="59" height="59" rx="6" fill="none" stroke="#151311" stroke-width="2.5" />
+  <rect x="6" y="6" width="52" height="52" rx="3.5" fill="none" stroke="#151311" stroke-width="1" />
+
+  <!-- Crimson masthead press stripe -->
+  <rect x="8.5" y="8.5" width="47" height="10" rx="1.5" fill="#9B1C1C" />
+  <!-- Fine cream folio dots inside masthead stripe -->
+  <circle cx="13.5" cy="13.5" r="1.2" fill="#F5EFE1" />
+  <line x1="18" y1="13.5" x2="46" y2="13.5" stroke="#F5EFE1" stroke-width="1.2" stroke-linecap="round" opacity="0.9" />
+  <circle cx="50.5" cy="13.5" r="1.2" fill="#F5EFE1" />
+
+  <!-- Double press hairline below stripe -->
+  <line x1="8.5" y1="21.5" x2="55.5" y2="21.5" stroke="#151311" stroke-width="1.2" />
+
+  <!-- Engraved bold editorial/blackletter 'A' emblem -->
+  <g fill="#151311">
+    <!-- Left diagonal stroke with double hairline ink weight -->
+    <path d="M31.6 25.5 L18.5 51.5 L23.4 51.5 L27.3 43.4 L37.1 43.4 L40.9 51.5 L47.2 51.5 L34.4 25.5 Z M29.0 39.6 L32.2 32.7 L35.4 39.6 Z" />
+    <!-- Top finial diamond -->
+    <polygon points="32.2,23.2 35.1,25.6 32.2,27.8 29.3,25.6" fill="#9B1C1C" />
+    <!-- Left and right serif feet -->
+    <rect x="16" y="50.2" width="10.2" height="2.4" rx="0.5" />
+    <rect x="38.2" y="50.2" width="11.2" height="2.4" rx="0.5" />
+    <!-- Ornamental inner press bar -->
+    <line x1="12" y1="54.8" x2="52" y2="54.8" stroke="#151311" stroke-width="0.9" opacity="0.55" />
+  </g>
+</svg>
