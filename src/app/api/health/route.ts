@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
+import { getConfiguredOpenAIModel } from '@/lib/generator';
 import { createSupabaseServerClient } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const openaiConfigured = Boolean(process.env.OPENAI_API_KEY?.trim());
+  const openaiModel = openaiConfigured ? getConfiguredOpenAIModel() : 'procedural';
   let supabaseConnected = false;
   let stats = {
     totalEditions: 0,
@@ -43,5 +45,6 @@ export async function GET() {
     supabaseConnected,
     stats,
     openaiConfigured,
+    openaiModel,
   });
 }

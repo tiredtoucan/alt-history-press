@@ -6,6 +6,8 @@ import {
   getRecentEditions,
 } from '@/lib/editions';
 
+export const maxDuration = 60;
+
 export async function GET() {
   try {
     const [roots, recent, stats] = await Promise.all([

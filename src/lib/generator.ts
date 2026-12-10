@@ -181,10 +181,12 @@ function normalizePayload(
     Array.isArray(raw.stories) && raw.stories.length >= 2
       ? raw.stories.slice(0, 4).map((s, idx) => {
           const fb = fallback.stories[idx] ?? fallback.stories[0];
-          const targetYear =
+          const rawTargetYear =
             typeof s?.target_year === 'number' && Number.isFinite(s.target_year)
               ? Math.round(s.target_year)
               : fb.target_year;
+          const targetYear =
+            rawTargetYear > editionYear ? rawTargetYear : fb.target_year;
           const headline =
             typeof s?.headline === 'string' && s.headline.trim().length > 4
               ? s.headline.trim()
@@ -277,7 +279,11 @@ function normalizePayload(
     edition_date: raw.edition_date?.trim() || fallback.edition_date,
     edition_year: editionYear,
     era_style: eraStyle,
-    masthead: raw.masthead?.trim().toUpperCase() || fallback.masthead,
+    masthead:
+      raw.masthead?.trim() &&
+      raw.masthead.trim().toUpperCase() !== 'THE ALTERNATE PRESS'
+        ? raw.masthead.trim().toUpperCase()
+        : fallback.masthead,
     masthead_motto: raw.masthead_motto?.trim() || fallback.masthead_motto,
     city: raw.city?.trim().toUpperCase() || fallback.city,
     price_stamp: raw.price_stamp?.trim().toUpperCase() || fallback.price_stamp,
@@ -478,6 +484,36 @@ export function generateProceduralEdition(params: {
   };
 }
 
+export const DEFAULT_OPENAI_MODEL = 'gpt-4.1';
+
+export function getConfiguredOpenAIModel(): string {
+  return process.env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
+}
+
+function buildModelRequestBody(
+  model: string,
+  systemContent: string,
+  userContent: string
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    model,
+    response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: systemContent },
+      { role: 'user', content: userContent },
+    ],
+  };
+
+  if (/^gpt-5/i.test(model)) {
+    body.reasoning_effort = 'none';
+    body.temperature = 0.85;
+  } else if (!/^(o1|o3|o4)/i.test(model)) {
+    body.temperature = 0.85;
+  }
+
+  return body;
+}
+
 export async function generateNewspaperEdition(params: {
   divergenceDate: string;
   divergenceEvent: string;
@@ -500,16 +536,19 @@ export async function generateNewspaperEdition(params: {
     ? params.ancestorSummaries.map((s, i) => `Step ${i + 1}: ${s}`).join('\n')
     : `Point of Divergence (${params.divergenceDate}): ${params.divergenceEvent}`;
 
-  const systemPrompt = `You are the Chief Archival Editor of "The Alternate Press", an acclaimed alternate-history broadsheet newspaper.
-Given a historical date and point of divergence (and optionally a prior timeline chain + clicked headline jumping further into that alternate future), produce an immersive, witty, hyper-authentic newspaper FRONT PAGE from that timeline.
+  const systemPrompt = `You are the Chief Archival Editor of a Pulitzer-worthy alternate-history broadsheet archive.
+Given a historical date and point of divergence (and optionally a prior timeline chain + clicked headline jumping further into that alternate future), produce an immersive, razor-sharp, hyper-authentic newspaper FRONT PAGE printed in that alternate reality.
 
-Rules:
-1. Write strictly in-universe, as if a real newspaper printed on edition_date in that alternate reality. Never say "alternate history", "timeline", or "what if" inside articles!
-2. Match the era's voice, vocabulary, idioms, currency, masthead style, classified ad, and market indicators.
-3. Think deeply about second-order and third-order butterfly effects (geopolitics, technology, everyday culture, sports, arts, slang).
-4. Include EXACTLY 4 clickable front-page "stories". Each story MUST act as a juicy portal into a SPECIFIC future date (2 to 18 years after edition_year) so a reader clicking it branches into the next newspaper in that future.
-5. Keep copy punchy, vivid, and crisp so the broadsheet scans beautifully.
-6. Return ONLY valid JSON matching the exact schema requested.`;
+Editorial Craft Rules:
+1. Write strictly in-universe, as if a genuine newspaper rolled off the presses on edition_date in that world. NEVER use meta terms like "alternate history", "timeline", "divergence", or "what if" inside articles or ads.
+2. Invent an authentic period newspaper masthead for that city and era (e.g. "THE LONDON MORNING CHRONICLE", "ACTA DIURNA ALEXANDRINA", "LE COURRIER IMPÉRIAL", "THE NEW YORK WORLD-TELEGRAPH") — NEVER name the paper "The Alternate Press".
+3. Nail the era's voice, period slang, idioms, spelling conventions, currency, honorifics, and typography tone.
+4. Weave real historical figures of that exact era into unexpected, plausible alternate fates—promotions, alliances, eccentric rivalries, scandals, or careers altered by the butterfly effect.
+5. Think two and three moves ahead: let geopolitics, technology, everyday street culture, sports, cuisine, and arts show unmistakable knock-on effects. Make the classified_ad bitingly witty period satire, and tailor market_ticker & wire_briefs to the altered economy and diplomatic map.
+6. When writing a child future branch, carry rich narrative continuity across EVERY prior step in the ancestor chain—reference earlier treaties, inventions, institutions, or public controversies as lived history that shaped the new decade.
+7. Include EXACTLY 4 clickable front-page "stories". Each story MUST act as an irresistible portal into a SPECIFIC future date (target_year strictly 2 to 18 years AFTER edition_year) so clicking it prints a compelling next newspaper in that branch.
+8. Keep copy punchy, vivid, and crisp so the broadsheet scans like a museum artifact.
+9. Return ONLY valid JSON matching the exact schema requested.`;
 
   const userPrompt = isBranch
     ? `TIMELINE HISTORY SO FAR:
@@ -520,19 +559,19 @@ CLICKED HEADLINE TO BRANCH INTO THE FUTURE: "${params.branchHeadline}"
 BRANCH PREMISE: "${params.branchPremise ?? params.branchHeadline}"
 TARGET DATE / YEAR: ${params.targetDateLabel ?? formatYearLabel(params.targetYear ?? fallback.edition_year)} (edition_year: ${params.targetYear ?? fallback.edition_year})
 
-Generate the NEW future newspaper front page on or around that target date showing the dramatic consequences of that headline coming true inside this alternate timeline.`
+Generate the NEW future newspaper front page on or around that target date showing the dramatic consequences of that headline coming true inside this altered world, with unmistakable causal threads back to earlier generations in this archive.`
     : `POINT OF DIVERGENCE DATE: ${params.divergenceDate}
 HISTORICAL CHANGE: ${params.divergenceEvent}
 SUGGESTED YEAR: ${fallback.edition_year}
 
-Generate the newspaper front page printed immediately (1 day to a few weeks) after this historical divergence occurred, capturing the shock, consequences, and 4 branching stories pointing into the years ahead.`;
+Generate the newspaper front page printed immediately (1 day to a few weeks) after this historical turning point occurred, capturing the shock, real historical figures reacting in-character, subtle second-order ripples, and 4 branching stories pointing 2 to 18 years ahead.`;
 
   const schemaGuide = `Return a single JSON object with these exact keys:
 {
   "edition_date": "string, e.g. July 21, 1969",
   "edition_year": integer (use negative for BC, e.g. -44),
   "era_style": "parchment" | "victorian" | "midcentury" | "latecentury" | "modern",
-  "masthead": "UPPERCASE authentic period paper name",
+  "masthead": "UPPERCASE authentic period paper name (never 'THE ALTERNATE PRESS')",
   "masthead_motto": "short editorial motto",
   "city": "UPPERCASE city of publication",
   "price_stamp": "period price e.g. TEN CENTS or TWO PENCE",
@@ -564,48 +603,52 @@ Generate the newspaper front page printed immediately (1 day to a few weeks) aft
   "timeline_summary": "1 concise sentence summarizing the state of this alternate world for future child branches"
 }`;
 
-  try {
+  const primaryModel = getConfiguredOpenAIModel();
+  const modelChain = Array.from(new Set([primaryModel, 'gpt-4o', 'gpt-4o-mini']));
+  const systemContent = `${systemPrompt}\n\n${schemaGuide}`;
+
+  for (let i = 0; i < modelChain.length; i++) {
+    const model = modelChain[i];
+    const timeoutMs = i === 0 ? 25000 : 16000;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 22000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        temperature: 0.85,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: `${systemPrompt}\n\n${schemaGuide}` },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
-      signal: controller.signal,
-    });
+    try {
+      const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(buildModelRequestBody(model, systemContent, userPrompt)),
+        signal: controller.signal,
+      });
 
-    clearTimeout(timer);
+      if (!response.ok) {
+        console.error(`OpenAI generation failed for model=${model} with status=${response.status}`);
+        continue;
+      }
 
-    if (!response.ok) {
-      console.error('OpenAI generation failed with status:', response.status);
-      return { payload: fallback, source: 'procedural' };
+      const data = await response.json();
+      const content = data?.choices?.[0]?.message?.content;
+      if (typeof content !== 'string' || !content.trim()) {
+        console.error(`OpenAI generation returned empty content for model=${model}`);
+        continue;
+      }
+
+      const parsed = JSON.parse(content) as Partial<GeneratedEditionPayload>;
+      return {
+        payload: normalizePayload(parsed, fallback),
+        source: 'openai',
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'unknown error';
+      console.error(`OpenAI generation error for model=${model}: ${message}`);
+    } finally {
+      clearTimeout(timer);
     }
-
-    const data = await response.json();
-    const content = data?.choices?.[0]?.message?.content;
-    if (typeof content !== 'string') {
-      return { payload: fallback, source: 'procedural' };
-    }
-
-    const parsed = JSON.parse(content) as Partial<GeneratedEditionPayload>;
-    return {
-      payload: normalizePayload(parsed, fallback),
-      source: 'openai',
-    };
-  } catch (err) {
-    console.error('OpenAI generation error, using procedural fallback:', err);
-    return { payload: fallback, source: 'procedural' };
   }
+
+  console.error('All OpenAI models exhausted, falling back to procedural archival engine.');
+  return { payload: fallback, source: 'procedural' };
 }
