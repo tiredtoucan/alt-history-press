@@ -1,21 +1,30 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  GitBranch,
-  Plus,
-  Database,
-  Radio,
-  Sparkles,
-  AlertCircle,
-  X,
-} from 'lucide-react';
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { AlertCircle, Feather, Sparkles, X } from 'lucide-react';
 import { BroadsheetFrontPage } from '@/components/BroadsheetFrontPage';
-import { LiveWireTicker } from '@/components/LiveWireTicker';
+import { RippleTimelineBar } from '@/components/RippleTimelineBar';
+import {
+  BreakingDispatchToast,
+  LiveWireBadge,
+  useLiveWire,
+} from '@/components/LiveWireTicker';
 import { TimelineTreeDrawer } from '@/components/TimelineTreeDrawer';
 import { DivergenceComposer } from '@/components/DivergenceComposer';
 import { LettersDispatch } from '@/components/LettersDispatch';
-import type { Edition, LetterToEditor, StoryItem } from '@/types/newspaper';
+import type {
+  Edition,
+  LetterToEditor,
+  RippleMilestone,
+  StoryItem,
+} from '@/types/newspaper';
 
 export interface PressWorkspaceProps {
   initialEdition: Edition;
@@ -38,15 +47,23 @@ function formatPillYear(year: number): string {
 
 function getChroniclePillLabel(root: Edition): string {
   const slug = root.slug.toLowerCase();
-  if (slug.includes('moon') || slug.includes('tea-kettle')) return 'Moon Tea';
-  if (slug.includes('alexandria') || slug.includes('library')) return 'Library Saved';
-  if (slug.includes('titanic') || slug.includes('tesla')) return 'Titanic Radar';
+  if (slug.includes('moon') || slug.includes('tea-kettle')) return 'Moon';
+  if (slug.includes('titanic') || slug.includes('tesla')) return 'Titanic';
+  if (slug.includes('alexandria') || slug.includes('library')) return 'Alexandria';
 
   const words = root.lead_headline
     .replace(/[^a-zA-Z0-9\s'-]/g, ' ')
     .split(/\s+/)
     .filter(Boolean);
-  return words.slice(0, 3).join(' ') || root.masthead;
+  return words.slice(0, 2).join(' ') || root.masthead;
+}
+
+function getSeededSortRank(root: Edition): number {
+  const slug = root.slug.toLowerCase();
+  if (slug.includes('moon') || slug.includes('tea-kettle')) return 0;
+  if (slug.includes('titanic') || slug.includes('tesla')) return 1;
+  if (slug.includes('alexandria') || slug.includes('library')) return 2;
+  return 10;
 }
 
 function upsertEditionList(list: Edition[], incoming: Edition, prepend = false): Edition[] {
@@ -100,7 +117,8 @@ export function PressWorkspace({
   const [stats, setStats] = useState(initialStats);
 
   const [branchingSlug, setBranchingSlug] = useState<string | null>(null);
-  const [isCachedHit, setIsCachedHit] = useState<boolean>(true);
+  const [loadingMilestoneSlug, setLoadingMilestoneSlug] = useState<string | null>(null);
+  const [lettersOpen, setLettersOpen] = useState<boolean>(false);
   const [sessionUpvotedIds, setSessionUpvotedIds] = useState<Set<string>>(() => new Set());
   const storedUpvotedRaw = useSyncExternalStore(
     subscribeToUpvoteStorage,
@@ -121,7 +139,9 @@ export function PressWorkspace({
     }
     return next;
   }, [sessionUpvotedIds, storedUpvotedRaw]);
-  const [treeDrawerOpen, setTreeDrawerOpen] = useState<boolean>(false);
+
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [drawerTab, setDrawerTab] = useState<'tree' | 'archive'>('tree');
   const [composerOpen, setComposerOpen] = useState<boolean>(false);
   const [isSwitchingRoot, setIsSwitchingRoot] = useState<boolean>(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -137,6 +157,7 @@ export function PressWorkspace({
   const activeEditionRef = useRef<Edition>(activeEdition);
   const timelineTreeRef = useRef<Edition[]>(timelineTree);
   const viewedOnMountRef = useRef<string | null>(null);
+  const broadsheetTopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     activeEditionRef.current = activeEdition;
@@ -145,6 +166,11 @@ export function PressWorkspace({
   useEffect(() => {
     timelineTreeRef.current = timelineTree;
   }, [timelineTree]);
+
+  const openDrawer = useCallback((tab: 'tree' | 'archive') => {
+    setDrawerTab(tab);
+    setDrawerOpen(true);
+  }, []);
 
   const recordEditionView = useCallback((editionId: string) => {
     fetch(`/api/editions/${encodeURIComponent(editionId)}/view`, {
@@ -174,7 +200,7 @@ export function PressWorkspace({
         );
       })
       .catch(() => {
-        // Non-blocking telemetry failure
+        // Non-blocking telemetry
       });
   }, []);
 
@@ -201,7 +227,6 @@ export function PressWorkspace({
 
         if (data.edition) {
           knownEditionIdsRef.current.add(data.edition.id);
-          // Only apply if user hasn't navigated elsewhere during fetch
           if (
             activeEditionRef.current.id === data.edition.id ||
             activeEditionRef.current.slug === identifier
@@ -225,12 +250,26 @@ export function PressWorkspace({
     []
   );
 
+  const scrollToMasthead = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (broadsheetTopRef.current) {
+      const top = broadsheetTopRef.current.getBoundingClientRect().top + window.scrollY - 64;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
   const handleNavigateEdition = useCallback(
     (
       target: Edition,
-      options?: { isCached?: boolean; skipPushState?: boolean; skipScroll?: boolean }
+      options?: {
+        skipPushState?: boolean;
+        scrollTarget?: 'top' | 'masthead' | 'none';
+      }
     ) => {
       setErrorBanner(null);
+      setLettersOpen(false);
       knownEditionIdsRef.current.add(target.id);
 
       const currentTree = timelineTreeRef.current;
@@ -241,7 +280,6 @@ export function PressWorkspace({
       const sameRoot = inLocalTree || targetRootId === currentRootId;
 
       setActiveEdition(target);
-      setIsCachedHit(options?.isCached ?? true);
 
       if (!sameRoot) {
         setTimelineTree([target]);
@@ -258,17 +296,20 @@ export function PressWorkspace({
         document.title = `${target.lead_headline} (${target.edition_date}) — The Alternate Press`;
       }
 
-      if (!options?.skipScroll && typeof window !== 'undefined') {
+      const scrollMode = options?.scrollTarget ?? 'top';
+      if (scrollMode === 'masthead') {
+        scrollToMasthead();
+      } else if (scrollMode === 'top' && typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
       recordEditionView(target.id);
       void hydrateEditionTreeAndLetters(target.id, !sameRoot);
     },
-    [hydrateEditionTreeAndLetters, recordEditionView]
+    [hydrateEditionTreeAndLetters, recordEditionView, scrollToMasthead]
   );
 
-  // Support browser back/forward navigation across pushState edition URLs
+  // Browser back/forward navigation across pushState edition URLs
   useEffect(() => {
     const handlePopState = () => {
       const pathname = window.location.pathname;
@@ -281,7 +322,7 @@ export function PressWorkspace({
         featuredRoots.find((e) => e.slug === slug);
 
       if (known) {
-        handleNavigateEdition(known, { isCached: true, skipPushState: true });
+        handleNavigateEdition(known, { skipPushState: true });
       } else {
         void (async () => {
           setIsSwitchingRoot(true);
@@ -301,7 +342,7 @@ export function PressWorkspace({
                 Array.isArray(data.tree) && data.tree.length > 0 ? data.tree : [data.edition]
               );
               setLetters(Array.isArray(data.letters) ? data.letters : []);
-              setIsCachedHit(true);
+              setLettersOpen(false);
               document.title = `${data.edition.lead_headline} (${data.edition.edition_date}) — The Alternate Press`;
             }
           } finally {
@@ -314,6 +355,116 @@ export function PressWorkspace({
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [featuredRoots, handleNavigateEdition, initialEdition.slug, recentEditions]);
+
+  // Realtime handler for Supabase editions broadcasts
+  const handleEditionBroadcast = useCallback(
+    (incoming: Edition, eventType: 'INSERT' | 'UPDATE') => {
+      const isNewToClient = !knownEditionIdsRef.current.has(incoming.id);
+      knownEditionIdsRef.current.add(incoming.id);
+
+      setRecentEditions((prev) =>
+        upsertEditionList(prev, incoming, eventType === 'INSERT').slice(0, 30)
+      );
+
+      if (incoming.parent_edition_id === null) {
+        setFeaturedRoots((prev) => upsertEditionList(prev, incoming));
+      }
+
+      if (eventType === 'INSERT' && isNewToClient) {
+        setStats((prev) => ({
+          totalEditions: prev.totalEditions + 1,
+          totalRoots:
+            incoming.parent_edition_id === null ? prev.totalRoots + 1 : prev.totalRoots,
+          totalBranches:
+            incoming.parent_edition_id !== null ? prev.totalBranches + 1 : prev.totalBranches,
+        }));
+      }
+
+      const currentRootId =
+        activeEditionRef.current.root_edition_id ?? activeEditionRef.current.id;
+      const incomingRootId = incoming.root_edition_id ?? incoming.id;
+
+      if (incomingRootId === currentRootId) {
+        setTimelineTree((prev) => upsertEditionList(prev, incoming));
+      }
+
+      if (incoming.id === activeEditionRef.current.id) {
+        setActiveEdition((curr) => ({ ...curr, ...incoming }));
+      }
+    },
+    []
+  );
+
+  const liveWire = useLiveWire({
+    initialEditions: recentEditions,
+    activeEditionId: activeEdition.id,
+    onEditionBroadcast: handleEditionBroadcast,
+  });
+
+  // Root edition & ripple-to-2026 metadata
+  const activeRootId = activeEdition.root_edition_id ?? activeEdition.id;
+
+  const rootEdition = useMemo(() => {
+    return (
+      timelineTree.find((e) => e.id === activeRootId) ??
+      timelineTree.find((e) => e.parent_edition_id === null) ??
+      featuredRoots.find((e) => e.id === activeRootId) ??
+      activeEdition
+    );
+  }, [activeEdition, activeRootId, featuredRoots, timelineTree]);
+
+  const milestones = useMemo<RippleMilestone[]>(() => {
+    if (Array.isArray(rootEdition.ripple_timeline) && rootEdition.ripple_timeline.length > 0) {
+      return rootEdition.ripple_timeline;
+    }
+    if (
+      Array.isArray(activeEdition.ripple_timeline) &&
+      activeEdition.ripple_timeline.length > 0
+    ) {
+      return activeEdition.ripple_timeline;
+    }
+    return [];
+  }, [activeEdition.ripple_timeline, rootEdition.ripple_timeline]);
+
+  const worldIn2026 = useMemo(() => {
+    const candidate = rootEdition.world_in_2026 ?? activeEdition.world_in_2026 ?? null;
+    if (
+      candidate &&
+      typeof candidate.headline === 'string' &&
+      candidate.headline.trim().length > 0
+    ) {
+      return candidate;
+    }
+    return null;
+  }, [activeEdition.world_in_2026, rootEdition.world_in_2026]);
+
+  const milestone2026 = useMemo(
+    () => milestones.find((m) => m.year === 2026) ?? null,
+    [milestones]
+  );
+
+  const printedMilestoneSlugs = useMemo(() => {
+    const slugs = new Set<string>();
+    const printedYears = new Set(timelineTree.map((e) => e.edition_year));
+
+    if (milestones[0]) {
+      slugs.add(milestones[0].slug);
+    }
+
+    for (const ed of timelineTree) {
+      if (ed.parent_headline_slug) {
+        slugs.add(ed.parent_headline_slug);
+      }
+    }
+
+    for (const m of milestones) {
+      if (m.year === rootEdition.edition_year || printedYears.has(m.year)) {
+        slugs.add(m.slug);
+      }
+    }
+
+    return Array.from(slugs);
+  }, [milestones, rootEdition.edition_year, timelineTree]);
 
   // Derived ancestor breadcrumb chain (root -> ... -> parent, excluding active)
   const ancestors = useMemo(() => {
@@ -344,15 +495,129 @@ export function PressWorkspace({
     return map;
   }, [activeEdition.id, timelineTree]);
 
-  const handleBranchStory = useCallback(
-    async (story: StoryItem) => {
-      if (branchingSlug) return;
+  // Select any milestone along the Ripple Timeline (0ms if already loaded in timelineTree!)
+  const handleSelectMilestone = useCallback(
+    async (milestone: RippleMilestone) => {
+      if (loadingMilestoneSlug || branchingSlug) return;
       setErrorBanner(null);
 
-      // Instant zero-latency jump if already cached in local timeline tree!
+      // 0ms local lookup in timelineTree
+      if (milestone.year === rootEdition.edition_year) {
+        if (activeEdition.id !== rootEdition.id) {
+          handleNavigateEdition(rootEdition, { scrollTarget: 'masthead' });
+        } else {
+          scrollToMasthead();
+        }
+        return;
+      }
+
+      const localMatch =
+        timelineTreeRef.current.find((e) => e.parent_headline_slug === milestone.slug) ??
+        timelineTreeRef.current.find((e) => e.edition_year === milestone.year);
+
+      if (localMatch) {
+        if (activeEdition.id !== localMatch.id) {
+          handleNavigateEdition(localMatch, { scrollTarget: 'masthead' });
+        } else {
+          scrollToMasthead();
+        }
+        return;
+      }
+
+      setLoadingMilestoneSlug(milestone.slug);
+      try {
+        const res = await fetch('/api/editions/milestone', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            rootEditionId: rootEdition.id,
+            milestoneSlug: milestone.slug,
+          }),
+        });
+
+        const data = (await res.json()) as {
+          edition?: Edition;
+          cached?: boolean;
+          error?: string;
+        };
+
+        if (!res.ok || !data.edition) {
+          throw new Error(
+            data.error ?? `Unable to print the ${milestone.year} edition right now.`
+          );
+        }
+
+        const edition = data.edition;
+        const wasKnown = knownEditionIdsRef.current.has(edition.id);
+        knownEditionIdsRef.current.add(edition.id);
+        liveWire.markLocalEditionId(edition.id);
+
+        setTimelineTree((prev) => upsertEditionList(prev, edition));
+        setRecentEditions((prev) => upsertEditionList(prev, edition, true).slice(0, 30));
+
+        if (!data.cached && !wasKnown) {
+          setStats((prev) => ({
+            ...prev,
+            totalEditions: prev.totalEditions + 1,
+            totalBranches: prev.totalBranches + 1,
+          }));
+        }
+
+        setActiveEdition(edition);
+        setLetters([]);
+        setLettersOpen(false);
+
+        if (typeof window !== 'undefined') {
+          window.history.pushState(
+            { slug: edition.slug },
+            '',
+            `/edition/${encodeURIComponent(edition.slug)}`
+          );
+          document.title = `${edition.lead_headline} (${edition.edition_date}) — The Alternate Press`;
+        }
+
+        scrollToMasthead();
+        recordEditionView(edition.id);
+        if (data.cached) {
+          void hydrateEditionTreeAndLetters(edition.id, false);
+        }
+      } catch (err) {
+        setErrorBanner(
+          err instanceof Error
+            ? err.message
+            : 'Unable to print this milestone edition right now.'
+        );
+      } finally {
+        setLoadingMilestoneSlug(null);
+      }
+    },
+    [
+      activeEdition.id,
+      branchingSlug,
+      handleNavigateEdition,
+      hydrateEditionTreeAndLetters,
+      liveWire,
+      loadingMilestoneSlug,
+      recordEditionView,
+      rootEdition,
+      scrollToMasthead,
+    ]
+  );
+
+  const handleJumpTo2026 = useCallback(() => {
+    if (!milestone2026) return;
+    void handleSelectMilestone(milestone2026);
+  }, [handleSelectMilestone, milestone2026]);
+
+  const handleBranchStory = useCallback(
+    async (story: StoryItem) => {
+      if (branchingSlug || loadingMilestoneSlug) return;
+      setErrorBanner(null);
+
+      // 0ms jump if already printed in local timeline tree
       const existingChild = childrenByHeadline[story.slug];
       if (existingChild) {
-        handleNavigateEdition(existingChild, { isCached: true });
+        handleNavigateEdition(existingChild, { scrollTarget: 'masthead' });
         return;
       }
 
@@ -380,9 +645,10 @@ export function PressWorkspace({
         const child = data.edition;
         const wasAlreadyKnown = knownEditionIdsRef.current.has(child.id);
         knownEditionIdsRef.current.add(child.id);
+        liveWire.markLocalEditionId(child.id);
 
         setTimelineTree((prev) => upsertEditionList(prev, child));
-        setRecentEditions((prev) => upsertEditionList(prev, child, true).slice(0, 24));
+        setRecentEditions((prev) => upsertEditionList(prev, child, true).slice(0, 30));
 
         if (!data.cached && !wasAlreadyKnown) {
           setStats((prev) => ({
@@ -393,8 +659,8 @@ export function PressWorkspace({
         }
 
         setActiveEdition(child);
-        setIsCachedHit(Boolean(data.cached));
         setLetters([]);
+        setLettersOpen(false);
 
         if (typeof window !== 'undefined') {
           window.history.pushState(
@@ -403,9 +669,9 @@ export function PressWorkspace({
             `/edition/${encodeURIComponent(child.slug)}`
           );
           document.title = `${child.lead_headline} (${child.edition_date}) — The Alternate Press`;
-          window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
+        scrollToMasthead();
         recordEditionView(child.id);
         if (data.cached) {
           void hydrateEditionTreeAndLetters(child.id, false);
@@ -424,7 +690,10 @@ export function PressWorkspace({
       childrenByHeadline,
       handleNavigateEdition,
       hydrateEditionTreeAndLetters,
+      liveWire,
+      loadingMilestoneSlug,
       recordEditionView,
+      scrollToMasthead,
     ]
   );
 
@@ -485,54 +754,17 @@ export function PressWorkspace({
         }
       }
     } catch {
-      // Keep optimistic count on transient failure
+      // Keep optimistic count
     }
   }, [activeEdition.id, activeEdition.upvotes_count, upvotedIds]);
-
-  const handleEditionBroadcast = useCallback(
-    (incoming: Edition, eventType: 'INSERT' | 'UPDATE') => {
-      const isNewToClient = !knownEditionIdsRef.current.has(incoming.id);
-      knownEditionIdsRef.current.add(incoming.id);
-
-      setRecentEditions((prev) =>
-        upsertEditionList(prev, incoming, eventType === 'INSERT').slice(0, 24)
-      );
-
-      if (incoming.parent_edition_id === null) {
-        setFeaturedRoots((prev) => upsertEditionList(prev, incoming));
-      }
-
-      if (eventType === 'INSERT' && isNewToClient) {
-        setStats((prev) => ({
-          totalEditions: prev.totalEditions + 1,
-          totalRoots:
-            incoming.parent_edition_id === null ? prev.totalRoots + 1 : prev.totalRoots,
-          totalBranches:
-            incoming.parent_edition_id !== null ? prev.totalBranches + 1 : prev.totalBranches,
-        }));
-      }
-
-      const currentRootId =
-        activeEditionRef.current.root_edition_id ?? activeEditionRef.current.id;
-      const incomingRootId = incoming.root_edition_id ?? incoming.id;
-
-      if (incomingRootId === currentRootId) {
-        setTimelineTree((prev) => upsertEditionList(prev, incoming));
-      }
-
-      if (incoming.id === activeEditionRef.current.id) {
-        setActiveEdition((curr) => ({ ...curr, ...incoming }));
-      }
-    },
-    []
-  );
 
   const handleEditionCreated = useCallback(
     (edition: Edition, cached: boolean) => {
       const wasKnown = knownEditionIdsRef.current.has(edition.id);
       knownEditionIdsRef.current.add(edition.id);
+      liveWire.markLocalEditionId(edition.id);
 
-      setRecentEditions((prev) => upsertEditionList(prev, edition, true).slice(0, 24));
+      setRecentEditions((prev) => upsertEditionList(prev, edition, true).slice(0, 30));
       if (edition.parent_edition_id === null) {
         setFeaturedRoots((prev) => upsertEditionList(prev, edition));
       }
@@ -544,145 +776,123 @@ export function PressWorkspace({
         }));
       }
 
-      handleNavigateEdition(edition, { isCached: cached });
+      handleNavigateEdition(edition, { scrollTarget: 'top' });
     },
-    [handleNavigateEdition]
+    [handleNavigateEdition, liveWire]
   );
 
-  const activeRootId = activeEdition.root_edition_id ?? activeEdition.id;
+  const handleLetterReceived = useCallback((letter: LetterToEditor) => {
+    setLetters((prev) => {
+      if (prev.some((l) => l.id === letter.id)) return prev;
+      return [letter, ...prev];
+    });
+  }, []);
 
-  // Build concise Featured Chronicle Pills (3 primary featured eras + active custom root if outside featured list)
+  // Build clean 3-pill era selector (1969 · Moon, 1912 · Titanic, 48 BC · Alexandria + active custom root)
   const chroniclePills = useMemo(() => {
-    const seeded = featuredRoots.filter((r) => r.is_featured).slice(0, 3);
+    const seeded = featuredRoots
+      .filter((r) => r.is_featured)
+      .sort((a, b) => getSeededSortRank(a) - getSeededSortRank(b))
+      .slice(0, 3);
     const primary = seeded.length > 0 ? seeded : featuredRoots.slice(0, 3);
-    const activeRoot =
-      timelineTree.find((e) => e.id === activeRootId) ??
-      featuredRoots.find((e) => e.id === activeRootId) ??
-      (activeEdition.parent_edition_id === null ? activeEdition : null);
 
-    if (activeRoot && !primary.some((p) => p.id === activeRoot.id)) {
-      return [...primary, activeRoot];
+    if (rootEdition && !primary.some((p) => p.id === rootEdition.id)) {
+      return [...primary, rootEdition];
     }
     return primary;
-  }, [activeEdition, activeRootId, featuredRoots, timelineTree]);
+  }, [featuredRoots, rootEdition]);
 
   return (
     <div
       data-era={activeEdition.era_style}
       className="desk-backdrop min-h-screen flex flex-col text-[var(--ink-primary)] transition-colors duration-300"
     >
-      {/* 1. Supabase Realtime Live Wire & Online Presence Ticker */}
-      <div className="sticky top-0 z-40">
-        <LiveWireTicker
-          initialEditions={recentEditions}
-          activeEditionId={activeEdition.id}
-          totalEditionsCount={stats.totalEditions}
-          onSelectEdition={(ed) => handleNavigateEdition(ed, { isCached: true })}
-          onEditionBroadcast={handleEditionBroadcast}
-        />
+      {/* 1. Single Calm Navigation Bar */}
+      <header
+        className="sticky top-0 z-40 border-b border-[var(--rule-strong)]/80 backdrop-blur-md"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--paper-bg) 94%, transparent)',
+        }}
+      >
+        <div className="max-w-[1320px] mx-auto px-3 sm:px-5 lg:px-6 min-h-14 py-2 flex flex-wrap items-center justify-between gap-3">
+          {/* Left: Crisp Wordmark */}
+          <button
+            type="button"
+            onClick={() => {
+              const defaultRoot = chroniclePills[0];
+              if (defaultRoot && defaultRoot.id !== activeEdition.id) {
+                handleNavigateEdition(defaultRoot, { scrollTarget: 'top' });
+              } else {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+            }}
+            className="flex items-center gap-2 text-left group cursor-pointer"
+          >
+            <span className="font-[family-name:var(--font-headline)] text-base sm:text-[17px] font-black tracking-[0.06em] uppercase text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors">
+              The Alternate Press
+            </span>
+          </button>
 
-        {/* 2. Archival Navigation Bar */}
-        <header
-          className="border-b-2 border-[var(--rule-strong)] backdrop-blur-md"
-          style={{
-            backgroundColor: 'color-mix(in srgb, var(--paper-bg) 95%, transparent)',
-          }}
-        >
-          <div className="max-w-[1320px] mx-auto px-3 sm:px-5 lg:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
-            {/* Brand Lockup */}
+          {/* Center: Clean 3-Pill Era Selector */}
+          <nav
+            aria-label="Featured Historical Eras"
+            className="order-3 md:order-2 w-full md:w-auto flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5 md:pb-0"
+          >
+            {chroniclePills.map((root) => {
+              const isActiveRoot = root.id === activeRootId;
+              return (
+                <button
+                  key={root.id}
+                  type="button"
+                  onClick={() => handleNavigateEdition(root, { scrollTarget: 'top' })}
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1 border font-[family-name:var(--font-mono)] text-[11px] tracking-wide transition-colors cursor-pointer ${
+                    isActiveRoot
+                      ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] border-[var(--ink-primary)] font-semibold'
+                      : 'bg-transparent hover:bg-[var(--paper-elevated)] border-[var(--rule-hairline)] hover:border-[var(--rule-strong)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                  title={`${root.divergence_date}: ${root.divergence_event}`}
+                >
+                  <span
+                    className={
+                      isActiveRoot ? 'text-amber-300' : 'text-[var(--accent)] font-semibold'
+                    }
+                  >
+                    {formatPillYear(root.edition_year)}
+                  </span>
+                  <span className="opacity-45">·</span>
+                  <span>{getChroniclePillLabel(root)}</span>
+                  {!root.is_featured && <Sparkles className="w-3 h-3 text-amber-400" />}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right: Live Wire Badge + Primary Rewrite History CTA */}
+          <div className="order-2 md:order-3 flex items-center gap-2">
+            <LiveWireBadge
+              onlineReaders={liveWire.onlineReaders}
+              realtimeStatus={liveWire.realtimeStatus}
+              hasFreshDispatch={liveWire.freshIds.size > 0}
+              onClick={() => openDrawer('archive')}
+            />
+
             <button
               type="button"
-              onClick={() => {
-                const defaultRoot = chroniclePills[0];
-                if (defaultRoot && defaultRoot.id !== activeEdition.id) {
-                  handleNavigateEdition(defaultRoot, { isCached: true });
-                } else {
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }
-              }}
-              className="flex items-center gap-2.5 text-left group cursor-pointer"
+              onClick={() => setComposerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] border border-[var(--accent)] font-[family-name:var(--font-mono)] text-[11px] uppercase tracking-[0.1em] font-semibold transition-colors cursor-pointer"
             >
-              <span className="w-8 h-8 flex items-center justify-center border-2 border-[var(--rule-strong)] bg-[var(--ink-primary)] text-[var(--paper-bg)] font-[family-name:var(--font-blackletter)] text-xl leading-none shadow-xs group-hover:bg-[var(--accent)] group-hover:border-[var(--accent)] transition-colors">
-                A
-              </span>
-              <div>
-                <span className="block font-[family-name:var(--font-headline)] text-base sm:text-lg font-black tracking-tight uppercase leading-none text-[var(--ink-primary)]">
-                  The Alternate Press
-                </span>
-                <span className="hidden sm:block font-[family-name:var(--font-mono)] text-[9px] uppercase tracking-[0.18em] text-[var(--ink-muted)] mt-0.5">
-                  Branching Chronicle Archive
-                </span>
-              </div>
+              <Feather className="w-3.5 h-3.5" />
+              <span>Rewrite History</span>
             </button>
-
-            {/* Featured Chronicle Pills */}
-            <nav
-              aria-label="Featured Historical Timelines"
-              className="order-3 lg:order-2 w-full lg:w-auto flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5 lg:pb-0"
-            >
-              <span className="hidden xl:inline font-[family-name:var(--font-mono)] text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)] mr-1">
-                Eras:
-              </span>
-              {chroniclePills.map((root) => {
-                const isActiveRoot = root.id === activeRootId;
-                return (
-                  <button
-                    key={root.id}
-                    type="button"
-                    onClick={() => handleNavigateEdition(root, { isCached: true })}
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 border font-[family-name:var(--font-mono)] text-[11px] tracking-wide transition-all cursor-pointer ${
-                      isActiveRoot
-                        ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] border-[var(--ink-primary)] font-semibold'
-                        : 'bg-[var(--paper-elevated)]/85 hover:bg-[var(--paper-elevated)] border-[var(--rule-hairline)] hover:border-[var(--rule-strong)] text-[var(--ink-primary)]'
-                    }`}
-                    title={`${root.divergence_date}: ${root.divergence_event}`}
-                  >
-                    <span className={isActiveRoot ? 'text-amber-300' : 'text-[var(--accent)] font-semibold'}>
-                      {formatPillYear(root.edition_year)}
-                    </span>
-                    <span className="opacity-45">·</span>
-                    <span>{getChroniclePillLabel(root)}</span>
-                    {!root.is_featured && (
-                      <Sparkles className="w-3 h-3 text-amber-400" />
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            {/* Primary Actions */}
-            <div className="order-2 lg:order-3 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setTreeDrawerOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[var(--rule-strong)]/60 hover:border-[var(--rule-strong)] bg-[var(--paper-elevated)] hover:bg-[var(--ink-primary)] hover:text-[var(--paper-bg)] font-[family-name:var(--font-mono)] text-[11px] uppercase tracking-wider font-semibold transition-colors cursor-pointer"
-              >
-                <GitBranch className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Timeline Tree</span>
-                <span className="sm:hidden">Tree</span>
-                <span className="ml-0.5 px-1.5 py-0.2 bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] rounded-[2px] tabular-nums font-bold">
-                  {timelineTree.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setComposerOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] border border-[var(--accent)] font-[family-name:var(--font-mono)] text-[11px] uppercase tracking-[0.12em] font-semibold transition-colors cursor-pointer shadow-xs"
-              >
-                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Rewrite History</span>
-              </button>
-            </div>
           </div>
+        </div>
 
-          {isSwitchingRoot && (
-            <div className="h-0.5 w-full bg-black/10 overflow-hidden">
-              <div className="h-full w-1/3 bg-[var(--accent)] animate-pulse" />
-            </div>
-          )}
-        </header>
-      </div>
+        {(isSwitchingRoot || Boolean(loadingMilestoneSlug)) && (
+          <div className="h-0.5 w-full bg-black/10 overflow-hidden">
+            <div className="h-full w-1/3 bg-[var(--accent)] animate-pulse" />
+          </div>
+        )}
+      </header>
 
       {/* Transient Error Banner */}
       {errorBanner && (
@@ -707,77 +917,98 @@ export function PressWorkspace({
         </div>
       )}
 
-      {/* 3. Main Broadsheet Front Page */}
-      <main className="flex-1 pb-6">
-        <BroadsheetFrontPage
-          edition={activeEdition}
-          ancestors={ancestors}
-          childrenByHeadline={childrenByHeadline}
-          branchingSlug={branchingSlug}
-          isCachedHit={isCachedHit}
-          hasUpvoted={upvotedIds.has(activeEdition.id)}
-          onBranchStory={handleBranchStory}
-          onNavigateEdition={(ed) => handleNavigateEdition(ed, { isCached: true })}
-          onUpvote={handleUpvote}
-          onOpenTree={() => setTreeDrawerOpen(true)}
-          onOpenComposer={() => setComposerOpen(true)}
-          treeCount={timelineTree.length}
+      {/* 2. Guided Vertical Reading Flow */}
+      <main className="flex-1 pb-8">
+        {/* 2a. Premise + Horizontal Ripple Timeline (Divergence → ... → 2026 Today) */}
+        <RippleTimelineBar
+          rootEdition={rootEdition}
+          activeEdition={activeEdition}
+          milestones={milestones}
+          worldIn2026={worldIn2026}
+          printedMilestoneSlugs={printedMilestoneSlugs}
+          loadingMilestoneSlug={loadingMilestoneSlug}
+          onSelectMilestone={handleSelectMilestone}
         />
 
-        {/* 4. Below-the-Fold Real-Time Letters to the Editor */}
+        {/* 2b. Pure Uncluttered Broadsheet Front Page */}
+        <div ref={broadsheetTopRef}>
+          <BroadsheetFrontPage
+            edition={activeEdition}
+            ancestors={ancestors}
+            childrenByHeadline={childrenByHeadline}
+            branchingSlug={branchingSlug}
+            hasUpvoted={upvotedIds.has(activeEdition.id)}
+            lettersCount={letters.length}
+            lettersOpen={lettersOpen}
+            treeCount={timelineTree.length}
+            has2026Milestone={Boolean(milestone2026)}
+            loading2026={Boolean(
+              milestone2026 && loadingMilestoneSlug === milestone2026.slug
+            )}
+            onBranchStory={handleBranchStory}
+            onJumpTo2026={handleJumpTo2026}
+            onNavigateEdition={(ed) =>
+              handleNavigateEdition(ed, { scrollTarget: 'masthead' })
+            }
+            onUpvote={handleUpvote}
+            onToggleLetters={() => setLettersOpen((open) => !open)}
+            onOpenTree={() => openDrawer('tree')}
+          />
+        </div>
+
+        {/* 2c. Progressive-Disclosure Letters to the Editor (collapsed by default) */}
         <LettersDispatch
           key={activeEdition.id}
           editionId={activeEdition.id}
           editionDate={activeEdition.edition_date}
           masthead={activeEdition.masthead}
           initialLetters={letters}
+          isOpen={lettersOpen}
+          onClose={() => setLettersOpen(false)}
+          onLetterReceived={handleLetterReceived}
         />
       </main>
 
-      {/* 5. Archival Colophon Footer */}
-      <footer className="mt-8 border-t-2 border-[var(--rule-strong)] bg-[var(--paper-bg)]">
-        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div>
-            <p className="font-[family-name:var(--font-headline)] text-base font-black uppercase tracking-wide text-[var(--ink-primary)]">
-              The Alternate Press — Multiverse Broadsheet Archive
-            </p>
-            <p className="mt-1 font-[family-name:var(--font-body)] text-xs sm:text-sm text-[var(--ink-muted)]">
-              Every alternate timeline and branched future is typeset once, cached forever, and streamed live across all readers.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 font-[family-name:var(--font-mono)] text-[10px] sm:text-[11px] uppercase tracking-wider">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[var(--rule-hairline)] bg-[var(--paper-elevated)] text-[var(--ink-primary)]">
-              <Database className="w-3.5 h-3.5 text-[var(--archive-green)]" />
-              <span>Powered by Supabase Postgres &amp; Realtime</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[var(--rule-hairline)] bg-[var(--paper-elevated)] text-[var(--ink-primary)] tabular-nums">
-              <Radio className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span>
-                {stats.totalEditions} Editions · {stats.totalRoots} Timelines · {stats.totalBranches} Branches
-              </span>
-            </span>
-          </div>
+      {/* 3. Quiet Understated Colophon Footer */}
+      <footer className="border-t border-[var(--rule-hairline)] bg-[var(--paper-bg)]/80">
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 font-[family-name:var(--font-mono)] text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+          <span>The Alternate Press · Branching Alternate-History Archive</span>
+          <span className="tabular-nums">
+            Powered by Supabase Postgres &amp; Realtime · {stats.totalEditions} Editions Archived
+          </span>
         </div>
       </footer>
 
-      {/* 6. Multiverse Chronicle Tree Drawer */}
+      {/* 4. Chronicle Tree & Live Wire Archive Drawer */}
       <TimelineTreeDrawer
-        isOpen={treeDrawerOpen}
-        onClose={() => setTreeDrawerOpen(false)}
+        key={`${drawerTab}-${drawerOpen ? 'open' : 'closed'}`}
+        isOpen={drawerOpen}
+        initialTab={drawerTab}
+        onClose={() => setDrawerOpen(false)}
         activeEdition={activeEdition}
         timelineTree={timelineTree}
-        recentEditions={recentEditions}
+        wireEditions={liveWire.wireEditions}
         featuredRoots={featuredRoots}
-        onSelectEdition={(ed) => handleNavigateEdition(ed, { isCached: true })}
+        onlineReaders={liveWire.onlineReaders}
+        realtimeStatus={liveWire.realtimeStatus}
+        freshIds={liveWire.freshIds}
+        totalEditionsCount={stats.totalEditions}
+        onSelectEdition={(ed) => handleNavigateEdition(ed, { scrollTarget: 'top' })}
         onOpenComposer={() => setComposerOpen(true)}
       />
 
-      {/* 7. The Divergence Desk Modal */}
+      {/* 5. The Divergence Desk Modal */}
       <DivergenceComposer
         isOpen={composerOpen}
         onClose={() => setComposerOpen(false)}
         onEditionCreated={handleEditionCreated}
+      />
+
+      {/* 6. Unobtrusive Corner Toast ONLY when another visitor prints a new edition */}
+      <BreakingDispatchToast
+        edition={liveWire.breakingToast}
+        onSelectEdition={(ed) => handleNavigateEdition(ed, { scrollTarget: 'top' })}
+        onDismiss={liveWire.dismissBreakingToast}
       />
     </div>
   );

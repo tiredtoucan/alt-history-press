@@ -1,16 +1,35 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Radio, Users, Newspaper, Zap, X, ArrowUpRight } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUp,
+  ArrowUpRight,
+  Clock,
+  Eye,
+  Radio,
+  Users,
+  X,
+  Zap,
+} from 'lucide-react';
 import { getSupabaseBrowserClient } from '@/lib/supabase';
 import type { Edition } from '@/types/newspaper';
 
-export interface LiveWireTickerProps {
+export type RealtimeStatus = 'connecting' | 'live' | 'offline';
+
+export interface UseLiveWireOptions {
   initialEditions: Edition[];
   activeEditionId: string;
-  totalEditionsCount: number;
-  onSelectEdition: (edition: Edition) => void;
   onEditionBroadcast: (edition: Edition, eventType: 'INSERT' | 'UPDATE') => void;
+}
+
+export interface LiveWireState {
+  wireEditions: Edition[];
+  onlineReaders: number;
+  realtimeStatus: RealtimeStatus;
+  freshIds: Set<string>;
+  breakingToast: Edition | null;
+  dismissBreakingToast: () => void;
+  markLocalEditionId: (id: string) => void;
 }
 
 function formatYearBadge(year: number): string {
@@ -19,16 +38,29 @@ function formatYearBadge(year: number): string {
   return String(year);
 }
 
-export function LiveWireTicker({
+function formatRelativeTime(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  if (Number.isNaN(diffMs) || diffMs < 60_000) return 'just now';
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}
+
+/**
+ * Manages Supabase Realtime `postgres_changes` (`INSERT` & `UPDATE` on `public.editions`)
+ * and Supabase Realtime Presence on `'alt-press-newsroom'`.
+ */
+export function useLiveWire({
   initialEditions,
   activeEditionId,
-  totalEditionsCount,
-  onSelectEdition,
   onEditionBroadcast,
-}: LiveWireTickerProps) {
+}: UseLiveWireOptions): LiveWireState {
   const [realtimeEditions, setRealtimeEditions] = useState<Edition[]>([]);
   const [onlineReaders, setOnlineReaders] = useState<number>(1);
-  const [realtimeStatus, setRealtimeStatus] = useState<'connecting' | 'live' | 'offline'>(() =>
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(() =>
     getSupabaseBrowserClient() ? 'connecting' : 'offline'
   );
   const [breakingToast, setBreakingToast] = useState<Edition | null>(null);
@@ -36,7 +68,10 @@ export function LiveWireTicker({
 
   const onBroadcastRef = useRef(onEditionBroadcast);
   const activeEditionIdRef = useRef(activeEditionId);
-  const presenceChannelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseBrowserClient>>['channel']> | null>(null);
+  const localMutationIdsRef = useRef<Set<string>>(new Set());
+  const presenceChannelRef = useRef<
+    ReturnType<NonNullable<ReturnType<typeof getSupabaseBrowserClient>>['channel']> | null
+  >(null);
   const presenceKeyRef = useRef<string>('');
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -54,16 +89,23 @@ export function LiveWireTicker({
           updated_at: new Date().toISOString(),
         })
         .catch(() => {
-          // Ignore transient presence re-track errors during reconnect
+          // Ignore transient presence re-track errors
         });
     }
   }, [activeEditionId]);
 
+  const markLocalEditionId = useCallback((id: string) => {
+    localMutationIdsRef.current.add(id);
+  }, []);
+
+  const dismissBreakingToast = useCallback(() => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setBreakingToast(null);
+  }, []);
+
   useEffect(() => {
     const supabase = getSupabaseBrowserClient();
-    if (!supabase) {
-      return;
-    }
+    if (!supabase) return;
 
     const readerKey =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -82,20 +124,26 @@ export function LiveWireTicker({
 
           setRealtimeEditions((prev) => {
             const withoutDup = prev.filter((item) => item.id !== incoming.id);
-            return [incoming, ...withoutDup].slice(0, 24);
+            return [incoming, ...withoutDup].slice(0, 30);
           });
 
-          setFreshIds((prev) => {
-            const next = new Set(prev);
-            next.add(incoming.id);
-            return next;
-          });
+          const isFromSelf =
+            localMutationIdsRef.current.has(incoming.id) ||
+            activeEditionIdRef.current === incoming.id;
 
-          setBreakingToast(incoming);
-          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-          toastTimerRef.current = setTimeout(() => {
-            setBreakingToast((current) => (current?.id === incoming.id ? null : current));
-          }, 7000);
+          if (!isFromSelf) {
+            setFreshIds((prev) => {
+              const next = new Set(prev);
+              next.add(incoming.id);
+              return next;
+            });
+
+            setBreakingToast(incoming);
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+            toastTimerRef.current = setTimeout(() => {
+              setBreakingToast((current) => (current?.id === incoming.id ? null : current));
+            }, 6500);
+          }
 
           onBroadcastRef.current(incoming, 'INSERT');
         }
@@ -109,7 +157,7 @@ export function LiveWireTicker({
 
           setRealtimeEditions((prev) => {
             const exists = prev.some((item) => item.id === updated.id);
-            if (!exists) return [updated, ...prev].slice(0, 24);
+            if (!exists) return [updated, ...prev].slice(0, 30);
             return prev.map((item) =>
               item.id === updated.id ? { ...item, ...updated } : item
             );
@@ -161,7 +209,7 @@ export function LiveWireTicker({
     };
   }, []);
 
-  const displayedEditions = useMemo(() => {
+  const wireEditions = useMemo(() => {
     const merged = new Map<string, Edition>();
     for (const ed of initialEditions) merged.set(ed.id, ed);
     for (const ed of realtimeEditions) {
@@ -170,151 +218,317 @@ export function LiveWireTicker({
     }
     return Array.from(merged.values())
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-      .slice(0, 18);
+      .slice(0, 30);
   }, [initialEditions, realtimeEditions]);
 
+  return {
+    wireEditions,
+    onlineReaders,
+    realtimeStatus,
+    freshIds,
+    breakingToast,
+    dismissBreakingToast,
+    markLocalEditionId,
+  };
+}
+
+export interface LiveWireBadgeProps {
+  onlineReaders: number;
+  realtimeStatus: RealtimeStatus;
+  hasFreshDispatch?: boolean;
+  onClick: () => void;
+}
+
+/** Compact single-header button showing live Presence count; opens the Live Archive drawer. */
+export function LiveWireBadge({
+  onlineReaders,
+  realtimeStatus,
+  hasFreshDispatch = false,
+  onClick,
+}: LiveWireBadgeProps) {
   return (
-    <>
-      <div
-        role="region"
-        aria-label="Supabase Realtime Live Wire"
-        className="w-full bg-[#12100E] text-[#F4EFE4] border-b border-[#2D2721] select-none"
-      >
-        <div className="max-w-[1380px] mx-auto px-3 sm:px-5 h-10 flex items-center gap-3">
-          {/* Left status badges */}
-          <div className="flex items-center gap-2.5 shrink-0 pr-3 border-r border-[#332C25]">
-            <div className="flex items-center gap-1.5">
-              <span className="relative flex h-2 w-2">
-                {realtimeStatus !== 'offline' && (
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />
-                )}
-                <span
-                  className={`relative inline-flex rounded-full h-2 w-2 ${
-                    realtimeStatus === 'live'
-                      ? 'bg-red-500'
-                      : realtimeStatus === 'connecting'
-                      ? 'bg-amber-400'
-                      : 'bg-stone-500'
-                  }`}
-                />
-              </span>
-              <span className="font-[family-name:var(--font-mono)] text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] uppercase text-[#F7F1E3] flex items-center gap-1">
-                <Radio className="w-3 h-3 text-red-400 hidden sm:inline" />
-                <span className="hidden md:inline">Supabase Realtime Wire</span>
-                <span className="md:hidden">Live Wire</span>
-              </span>
-            </div>
+    <button
+      type="button"
+      onClick={onClick}
+      title={`Supabase Realtime Live Wire · ${onlineReaders} ${
+        onlineReaders === 1 ? 'reader' : 'readers'
+      } currently in the archive`}
+      className="inline-flex items-center gap-2 px-2.5 py-1.5 border border-[var(--rule-hairline)] hover:border-[var(--rule-strong)] bg-[var(--paper-elevated)]/80 hover:bg-[var(--paper-elevated)] font-[family-name:var(--font-mono)] text-[11px] tracking-wide text-[var(--ink-primary)] transition-colors cursor-pointer"
+    >
+      <span className="relative flex h-2 w-2">
+        {realtimeStatus !== 'offline' && (
+          <span
+            className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+              hasFreshDispatch ? 'bg-[var(--accent)]' : 'bg-emerald-500'
+            }`}
+          />
+        )}
+        <span
+          className={`relative inline-flex rounded-full h-2 w-2 ${
+            hasFreshDispatch
+              ? 'bg-[var(--accent)]'
+              : realtimeStatus === 'live'
+              ? 'bg-emerald-600'
+              : realtimeStatus === 'connecting'
+              ? 'bg-amber-500'
+              : 'bg-stone-400'
+          }`}
+        />
+      </span>
+      <span className="font-medium">Live Wire</span>
+      <span className="text-[var(--ink-muted)] tabular-nums text-[10px]">
+        · {onlineReaders}
+      </span>
+    </button>
+  );
+}
 
-            <span
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-[#1F1B17] border border-[#383028] font-[family-name:var(--font-mono)] text-[10px] tracking-wider uppercase text-emerald-300 tabular-nums"
-              title="Live online readers tracked via Supabase Realtime Presence"
-            >
-              <Users className="w-2.5 h-2.5" />
-              <span>
-                LIVE · {onlineReaders} {onlineReaders === 1 ? 'Reader' : 'Readers'}
-                <span className="hidden lg:inline"> in Archive</span>
-              </span>
-            </span>
+export interface LiveWireListProps {
+  editions: Edition[];
+  featuredRoots: Edition[];
+  activeEditionId: string;
+  onlineReaders: number;
+  realtimeStatus: RealtimeStatus;
+  freshIds: Set<string>;
+  totalEditionsCount: number;
+  onSelectEdition: (edition: Edition) => void;
+}
 
-            <span
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-[#1F1B17] border border-[#383028] font-[family-name:var(--font-mono)] text-[10px] tracking-wider uppercase text-[#D8CCB8] tabular-nums"
-              title="Total Alternate-History editions cached in Supabase Postgres"
-            >
-              <Newspaper className="w-2.5 h-2.5 text-amber-300/80" />
-              <span>{totalEditionsCount} Archived</span>
-            </span>
-          </div>
+/** Clean live archive feed rendered inside TimelineTreeDrawer's "Live Archive" tab. */
+export function LiveWireList({
+  editions,
+  featuredRoots,
+  activeEditionId,
+  onlineReaders,
+  realtimeStatus,
+  freshIds,
+  totalEditionsCount,
+  onSelectEdition,
+}: LiveWireListProps) {
+  const [filter, setFilter] = useState<'all' | 'roots'>('all');
 
-          {/* Horizontal clickable dispatches */}
-          <div className="flex-1 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <div className="flex items-center gap-2 py-1">
-              {displayedEditions.map((ed) => {
-                const isActive = ed.id === activeEditionId;
-                const isFresh = freshIds.has(ed.id);
-                return (
-                  <button
-                    key={ed.id}
-                    type="button"
-                    onClick={() => onSelectEdition(ed)}
-                    className={`group shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-left transition-colors cursor-pointer border ${
-                      isActive
-                        ? 'bg-[#9B1C1C] border-[#C93B3B] text-white'
-                        : isFresh
-                        ? 'bg-[#2A1614] border-red-500/70 text-[#FFF5F0] hover:bg-[#3A1C19]'
-                        : 'bg-[#1B1814] border-[#2E2822] text-[#E3DACB] hover:border-[#6A5D4D] hover:bg-[#25201B]'
-                    }`}
-                    title={`${ed.masthead} (${ed.edition_date}) — ${ed.lead_headline}`}
-                  >
-                    {isFresh && !isActive && (
-                      <span className="px-1 py-0.2 bg-red-600 text-[9px] font-[family-name:var(--font-mono)] font-bold tracking-wider uppercase text-white rounded-[2px]">
-                        NEW
-                      </span>
-                    )}
-                    <span
-                      className={`font-[family-name:var(--font-mono)] text-[10px] font-semibold tracking-wider tabular-nums ${
-                        isActive ? 'text-amber-200' : 'text-amber-300/90'
-                      }`}
-                    >
-                      {formatYearBadge(ed.edition_year)}
-                    </span>
-                    <span className="text-[#786D5F]">·</span>
-                    <span className="font-[family-name:var(--font-body)] text-xs font-medium max-w-[230px] truncate">
-                      {ed.lead_headline}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+  const items = useMemo(() => {
+    const merged = new Map<string, Edition>();
+    for (const ed of editions) merged.set(ed.id, ed);
+    for (const ed of featuredRoots) {
+      if (!merged.has(ed.id)) merged.set(ed.id, ed);
+    }
+    const list = Array.from(merged.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+    return filter === 'roots' ? list.filter((e) => e.parent_edition_id === null) : list;
+  }, [editions, featuredRoots, filter]);
+
+  return (
+    <div>
+      {/* Realtime Presence Status Strip */}
+      <div className="mb-4 p-3 border border-[var(--rule-hairline)] bg-[var(--paper-inset)] flex flex-wrap items-center justify-between gap-2 font-[family-name:var(--font-mono)] text-[10px] uppercase tracking-wider">
+        <div className="flex items-center gap-2 text-[var(--ink-primary)]">
+          <Radio
+            className={`w-3.5 h-3.5 ${
+              realtimeStatus === 'live' ? 'text-[var(--archive-green)]' : 'text-[var(--ink-muted)]'
+            }`}
+          />
+          <span className="font-semibold">
+            {realtimeStatus === 'live' ? 'Supabase Realtime Active' : 'Archive Feed'}
+          </span>
+        </div>
+        <div className="flex items-center gap-3 text-[var(--ink-muted)] tabular-nums">
+          <span className="inline-flex items-center gap-1 text-[var(--archive-green)] font-semibold">
+            <Users className="w-3 h-3" />
+            {onlineReaders} {onlineReaders === 1 ? 'Reader' : 'Readers'} Online
+          </span>
+          <span>{totalEditionsCount} Archived</span>
         </div>
       </div>
 
-      {/* Breaking Wire Toast for newly broadcast Supabase Realtime editions */}
-      {breakingToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 max-w-sm w-[calc(100vw-2.5rem)] bg-[#1A1110] text-[#FAF4E8] border-2 border-[#B91C1C] shadow-2xl p-3.5 animate-in fade-in slide-in-from-bottom-4 duration-200"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[10px] font-[family-name:var(--font-mono)] uppercase tracking-[0.16em] text-red-400 font-semibold">
-              <Zap className="w-3.5 h-3.5 fill-red-500 text-red-400" />
-              <span>Breaking Wire · Fresh Off The Press</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setBreakingToast(null)}
-              className="text-stone-400 hover:text-white transition-colors cursor-pointer"
-              aria-label="Dismiss breaking wire alert"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <p className="mt-1.5 font-[family-name:var(--font-mono)] text-[11px] text-amber-300/90 uppercase tracking-wider">
-            {breakingToast.masthead} · {formatYearBadge(breakingToast.edition_year)}
-          </p>
-          <p className="mt-0.5 font-[family-name:var(--font-headline)] text-base font-bold leading-snug text-white">
-            {breakingToast.lead_headline}
-          </p>
-          <div className="mt-2.5 flex items-center justify-between gap-2">
-            <span className="font-[family-name:var(--font-mono)] text-[10px] text-stone-400">
-              {breakingToast.depth === 0 ? 'New Root Timeline' : `Gen ${breakingToast.depth} Future`}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const target = breakingToast;
-                setBreakingToast(null);
-                onSelectEdition(target);
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#B91C1C] hover:bg-[#991B1B] text-white font-[family-name:var(--font-mono)] text-[11px] font-semibold tracking-wider uppercase transition-colors cursor-pointer"
-            >
-              <span>Read Dispatch</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
+      {/* Filter Row */}
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <p className="font-[family-name:var(--font-mono)] text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+          Timelines printed across the archive
+        </p>
+        <div className="inline-flex border border-[var(--rule-hairline)] bg-[var(--paper-inset)]">
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className={`px-2.5 py-1 font-[family-name:var(--font-mono)] text-[10px] uppercase tracking-wider cursor-pointer transition-colors ${
+              filter === 'all'
+                ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
+                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('roots')}
+            className={`px-2.5 py-1 font-[family-name:var(--font-mono)] text-[10px] uppercase tracking-wider cursor-pointer transition-colors ${
+              filter === 'roots'
+                ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
+                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            Roots
+          </button>
         </div>
-      )}
-    </>
+      </div>
+
+      {/* Dispatches */}
+      <div className="space-y-2.5">
+        {items.map((ed) => {
+          const isActive = ed.id === activeEditionId;
+          const isFresh = freshIds.has(ed.id);
+          return (
+            <button
+              key={ed.id}
+              type="button"
+              onClick={() => onSelectEdition(ed)}
+              className={`w-full text-left p-3 border transition-colors cursor-pointer ${
+                isActive
+                  ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] border-[var(--accent)]'
+                  : isFresh
+                  ? 'bg-[var(--paper-elevated)] text-[var(--ink-primary)] border-[var(--accent)] ring-1 ring-[var(--accent)]/30'
+                  : 'bg-[var(--paper-elevated)] text-[var(--ink-primary)] border-[var(--rule-hairline)] hover:border-[var(--rule-strong)]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 font-[family-name:var(--font-mono)] text-[10px]">
+                <div className="flex items-center gap-1.5">
+                  {isFresh && !isActive && (
+                    <span className="px-1.5 py-0.5 bg-[var(--accent)] text-[var(--accent-ink)] uppercase font-bold tracking-wider">
+                      NEW
+                    </span>
+                  )}
+                  <span
+                    className={`px-1.5 py-0.5 uppercase font-semibold ${
+                      ed.depth === 0
+                        ? isActive
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                          : 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
+                        : isActive
+                        ? 'bg-white/15 text-amber-200'
+                        : 'bg-[var(--paper-inset)] text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {ed.depth === 0 ? 'ROOT' : formatYearBadge(ed.edition_year)}
+                  </span>
+                  {ed.depth === 0 && (
+                    <span
+                      className={
+                        isActive
+                          ? 'text-amber-300 font-semibold'
+                          : 'text-[var(--accent)] font-semibold'
+                      }
+                    >
+                      {formatYearBadge(ed.edition_year)}
+                    </span>
+                  )}
+                  <span className={isActive ? 'text-stone-400' : 'text-[var(--ink-muted)]'}>
+                    · {ed.divergence_date}
+                  </span>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1 ${
+                    isActive ? 'text-stone-400' : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  <Clock className="w-2.5 h-2.5" />
+                  {formatRelativeTime(ed.created_at)}
+                </span>
+              </div>
+
+              <h4 className="mt-1.5 font-[family-name:var(--font-headline)] text-sm font-bold leading-snug line-clamp-2">
+                {ed.lead_headline}
+              </h4>
+              <p
+                className={`mt-1 font-[family-name:var(--font-body)] text-xs line-clamp-1 italic ${
+                  isActive ? 'text-stone-300' : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                {ed.divergence_event}
+              </p>
+
+              <div
+                className={`mt-2 flex items-center justify-between font-[family-name:var(--font-mono)] text-[10px] ${
+                  isActive ? 'text-stone-300' : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                <span className="truncate max-w-[230px]">{ed.masthead}</span>
+                <span className="inline-flex items-center gap-2.5 shrink-0 tabular-nums">
+                  <span className="inline-flex items-center gap-0.5">
+                    <ArrowUp className="w-3 h-3" />
+                    {ed.upvotes_count}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5">
+                    <Eye className="w-3 h-3" />
+                    {ed.views_count}
+                  </span>
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export interface BreakingDispatchToastProps {
+  edition: Edition | null;
+  onSelectEdition: (edition: Edition) => void;
+  onDismiss: () => void;
+}
+
+/** Unobtrusive corner toast that appears briefly ONLY when another visitor prints a new edition. */
+export function BreakingDispatchToast({
+  edition,
+  onSelectEdition,
+  onDismiss,
+}: BreakingDispatchToastProps) {
+  if (!edition) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-5 right-5 z-50 max-w-xs sm:max-w-sm w-[calc(100vw-2.5rem)] bg-[var(--ink-primary)] text-[var(--paper-bg)] border border-[var(--accent)] shadow-xl p-3.5"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-1.5 font-[family-name:var(--font-mono)] text-[10px] uppercase tracking-[0.16em] text-amber-300 font-semibold">
+          <Zap className="w-3 h-3 text-amber-300" />
+          <span>Breaking Dispatch · Live Wire</span>
+        </div>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="opacity-65 hover:opacity-100 transition-opacity cursor-pointer"
+          aria-label="Dismiss breaking dispatch notice"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      <p className="mt-1.5 font-[family-name:var(--font-mono)] text-[10px] opacity-75 uppercase tracking-wider">
+        {edition.masthead} · {formatYearBadge(edition.edition_year)}
+      </p>
+      <p className="mt-0.5 font-[family-name:var(--font-headline)] text-sm font-bold leading-snug line-clamp-2">
+        {edition.lead_headline}
+      </p>
+      <div className="mt-2.5 flex items-center justify-between gap-2">
+        <span className="font-[family-name:var(--font-mono)] text-[10px] opacity-65">
+          Printed by another visitor
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            const target = edition;
+            onDismiss();
+            onSelectEdition(target);
+          }}
+          className="inline-flex items-center gap-1 px-2.5 py-1 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-[family-name:var(--font-mono)] text-[10px] font-semibold tracking-wider uppercase transition-colors cursor-pointer"
+        >
+          <span>Read</span>
+          <ArrowUpRight className="w-3 h-3" />
+        </button>
+      </div>
+    </div>
   );
 }

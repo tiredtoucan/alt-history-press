@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { X, Sparkles, Printer, Calendar, AlertCircle, Database } from 'lucide-react';
+import { X, Sparkles, Printer, Calendar, AlertCircle } from 'lucide-react';
 import { INSPIRATION_SPARKS, type InspirationSpark } from '@/lib/prompts';
 import type { Edition } from '@/types/newspaper';
 
@@ -12,10 +12,10 @@ export interface DivergenceComposerProps {
 }
 
 const PRESS_STEPS = [
-  'Checking Supabase Postgres archive for existing timeline...',
-  'Setting lead type & aligning front-page columns...',
-  'Engraving archival woodcut plate & market indices...',
-  'Rolling rotary presses for the first edition...',
+  'Checking the archive for this historical divergence...',
+  'Tracing the ripples across decades all the way to 2026...',
+  'Drafting the World in 2026 dossier & front-page dispatches...',
+  'Setting lead type and rolling the rotary press...',
 ];
 
 export function DivergenceComposer({
@@ -43,7 +43,7 @@ export function DivergenceComposer({
     if (!isSubmitting) return;
     const interval = setInterval(() => {
       setStepIndex((prev) => (prev + 1) % PRESS_STEPS.length);
-    }, 1800);
+    }, 2000);
     return () => clearInterval(interval);
   }, [isSubmitting]);
 
@@ -108,7 +108,7 @@ export function DivergenceComposer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="divergence-desk-title"
@@ -116,30 +116,30 @@ export function DivergenceComposer({
         if (e.target === e.currentTarget && !isSubmitting) onClose();
       }}
     >
-      <div className="relative w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-[#F6EFE1] text-[#171310] border-2 border-[#171310] shadow-2xl">
-        {/* Top double archival border */}
-        <div className="border-b-4 border-double border-[#171310] px-5 sm:px-7 py-5 bg-[#EFE6D3]">
+      <div className="relative w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-[var(--paper-bg)] text-[var(--ink-primary)] border-2 border-[var(--rule-strong)] shadow-2xl">
+        {/* Header */}
+        <div className="border-b-2 border-[var(--rule-strong)] px-5 sm:px-7 py-5 bg-[var(--paper-inset)]">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="font-[family-name:var(--font-mono)] text-[10px] sm:text-[11px] uppercase tracking-[0.2em] text-[#9B1C1C] font-semibold">
-                Special Dispatch · Point of Divergence Bureau
+              <p className="font-[family-name:var(--font-mono)] text-[10px] sm:text-[11px] uppercase tracking-[0.2em] text-[var(--accent)] font-semibold">
+                The Divergence Desk
               </p>
               <h2
                 id="divergence-desk-title"
-                className="mt-1 font-[family-name:var(--font-headline)] text-2xl sm:text-3xl font-black tracking-tight uppercase"
+                className="mt-1 font-[family-name:var(--font-headline)] text-2xl sm:text-3xl font-black tracking-tight"
               >
-                The Divergence Desk — Rewrite History
+                Rewrite History
               </h2>
-              <p className="mt-1 font-[family-name:var(--font-body)] text-sm text-[#4A4137]">
-                Alter a single moment in human history. We typeset the resulting newspaper front page and cache it permanently in Supabase Postgres.
+              <p className="mt-1.5 font-[family-name:var(--font-body)] text-sm sm:text-[15px] text-[var(--ink-secondary)] leading-relaxed">
+                Pick any date in history, change one event — we&apos;ll trace the ripples all the way to 2026 and print the front page.
               </p>
             </div>
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="p-1.5 border border-[#171310]/30 hover:bg-[#171310] hover:text-[#F6EFE1] disabled:opacity-40 transition-colors cursor-pointer"
-              aria-label="Close Divergence Desk"
+              className="p-1.5 border border-[var(--rule-hairline)] hover:border-[var(--rule-strong)] hover:bg-[var(--ink-primary)] hover:text-[var(--paper-bg)] disabled:opacity-40 transition-colors cursor-pointer"
+              aria-label="Close Rewrite History modal"
             >
               <X className="w-4 h-4" />
             </button>
@@ -150,12 +150,9 @@ export function DivergenceComposer({
           {/* Quick-fill Inspiration Sparks */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-2.5">
-              <span className="inline-flex items-center gap-1.5 font-[family-name:var(--font-mono)] text-[11px] uppercase tracking-[0.14em] font-semibold text-[#3C332A]">
-                <Sparkles className="w-3.5 h-3.5 text-[#9B1C1C]" />
-                <span>1-Click Historical Sparks</span>
-              </span>
-              <span className="font-[family-name:var(--font-mono)] text-[10px] text-[#6A5F52] hidden sm:inline">
-                Click any clipping to prefill or write your own below
+              <span className="inline-flex items-center gap-1.5 font-[family-name:var(--font-mono)] text-[11px] uppercase tracking-[0.14em] font-semibold text-[var(--ink-secondary)]">
+                <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>Or try a historical turning point</span>
               </span>
             </div>
 
@@ -168,17 +165,23 @@ export function DivergenceComposer({
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => handleSelectSpark(spark)}
-                    className={`text-left px-3 py-2 border transition-all cursor-pointer disabled:opacity-50 ${
+                    className={`text-left px-3 py-2 border transition-colors cursor-pointer disabled:opacity-50 ${
                       isSelected
-                        ? 'bg-[#1A1612] text-[#F7F1E4] border-[#9B1C1C] ring-1 ring-[#9B1C1C]'
-                        : 'bg-[#FCF9F2] text-[#1A1612] border-[#1A1612]/25 hover:border-[#1A1612] hover:bg-white'
+                        ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] border-[var(--accent)]'
+                        : 'bg-[var(--paper-elevated)] text-[var(--ink-primary)] border-[var(--rule-hairline)] hover:border-[var(--rule-strong)]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 font-[family-name:var(--font-mono)] text-[10px] uppercase tracking-wider">
-                      <span className={isSelected ? 'text-amber-300 font-semibold' : 'text-[#9B1C1C] font-semibold'}>
+                      <span
+                        className={
+                          isSelected
+                            ? 'text-amber-300 font-semibold'
+                            : 'text-[var(--accent)] font-semibold'
+                        }
+                      >
                         {spark.date}
                       </span>
-                      <span className={isSelected ? 'text-stone-400' : 'text-[#6A5F52]'}>
+                      <span className={isSelected ? 'text-stone-400' : 'text-[var(--ink-muted)]'}>
                         {spark.eraTag}
                       </span>
                     </div>
@@ -196,9 +199,9 @@ export function DivergenceComposer({
             <div>
               <label
                 htmlFor="divergence-date-input"
-                className="flex items-center gap-1.5 font-[family-name:var(--font-mono)] text-[11px] uppercase tracking-[0.14em] font-semibold text-[#2A231C]"
+                className="flex items-center gap-1.5 font-[family-name:var(--font-mono)] text-[11px] uppercase tracking-[0.14em] font-semibold text-[var(--ink-secondary)]"
               >
-                <Calendar className="w-3.5 h-3.5 text-[#9B1C1C]" />
+                <Calendar className="w-3.5 h-3.5 text-[var(--accent)]" />
                 <span>Historical Date</span>
               </label>
               <input
@@ -212,7 +215,7 @@ export function DivergenceComposer({
                 disabled={isSubmitting}
                 maxLength={80}
                 placeholder='e.g. July 20, 1969 · 44 BC · November 9, 1989 · 1995'
-                className="mt-1.5 w-full px-3.5 py-2.5 bg-[#FFFDF9] border-2 border-[#1A1612]/40 focus:border-[#9B1C1C] focus:outline-none font-[family-name:var(--font-body)] text-base text-[#171310] placeholder:text-[#8A7E6E]"
+                className="mt-1.5 w-full px-3.5 py-2.5 bg-[var(--paper-elevated)] border border-[var(--rule-strong)]/45 focus:border-[var(--accent)] focus:outline-none font-[family-name:var(--font-body)] text-base text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/70"
                 required
               />
             </div>
@@ -221,11 +224,11 @@ export function DivergenceComposer({
               <div className="flex items-center justify-between">
                 <label
                   htmlFor="divergence-event-input"
-                  className="font-[family-name:var(--font-mono)] text-[11px] uppercase tracking-[0.14em] font-semibold text-[#2A231C]"
+                  className="font-[family-name:var(--font-mono)] text-[11px] uppercase tracking-[0.14em] font-semibold text-[var(--ink-secondary)]"
                 >
                   What changed on that day?
                 </label>
-                <span className="font-[family-name:var(--font-mono)] text-[10px] text-[#6A5F52] tabular-nums">
+                <span className="font-[family-name:var(--font-mono)] text-[10px] text-[var(--ink-muted)] tabular-nums">
                   {divergenceEvent.length}/360
                 </span>
               </div>
@@ -239,8 +242,8 @@ export function DivergenceComposer({
                 }}
                 disabled={isSubmitting}
                 maxLength={360}
-                placeholder="Describe the turning point that rewrites the century — e.g., Nikola Tesla secures global funding for Wardenclyffe Tower and beams free wireless power across the Atlantic..."
-                className="mt-1.5 w-full px-3.5 py-2.5 bg-[#FFFDF9] border-2 border-[#1A1612]/40 focus:border-[#9B1C1C] focus:outline-none font-[family-name:var(--font-body)] text-base leading-relaxed text-[#171310] placeholder:text-[#8A7E6E] resize-none"
+                placeholder="Describe the turning point that rewrites the decades ahead..."
+                className="mt-1.5 w-full px-3.5 py-2.5 bg-[var(--paper-elevated)] border border-[var(--rule-strong)]/45 focus:border-[var(--accent)] focus:outline-none font-[family-name:var(--font-body)] text-base leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/70 resize-none"
                 required
               />
             </div>
@@ -248,7 +251,7 @@ export function DivergenceComposer({
             {error && (
               <div
                 role="alert"
-                className="p-3 bg-red-950/10 border border-[#9B1C1C] text-[#7F1515] flex items-start gap-2 text-sm font-[family-name:var(--font-body)]"
+                className="p-3 bg-red-950/10 border border-[var(--accent)] text-[var(--accent)] flex items-start gap-2 text-sm font-[family-name:var(--font-body)]"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{error}</span>
@@ -256,12 +259,12 @@ export function DivergenceComposer({
             )}
 
             {isSubmitting ? (
-              <div className="p-4 bg-[#191512] text-[#F6EFE1] border-2 border-[#9B1C1C]">
+              <div className="p-4 bg-[var(--ink-primary)] text-[var(--paper-bg)] border border-[var(--accent)]">
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full border-2 border-amber-300/30 border-t-amber-300 animate-spin shrink-0" />
+                  <div className="w-7 h-7 rounded-full border-2 border-amber-300/30 border-t-amber-300 animate-spin shrink-0" />
                   <div>
-                    <p className="font-[family-name:var(--font-headline)] text-base font-bold tracking-wide">
-                      Setting Lead Type &amp; Rolling the Presses...
+                    <p className="font-[family-name:var(--font-headline)] text-base font-bold">
+                      Setting Lead Type &amp; Tracing to 2026...
                     </p>
                     <p className="mt-0.5 font-[family-name:var(--font-mono)] text-[11px] text-amber-200/90">
                       {PRESS_STEPS[stepIndex]}
@@ -270,27 +273,21 @@ export function DivergenceComposer({
                 </div>
               </div>
             ) : (
-              <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <p className="inline-flex items-center gap-1.5 font-[family-name:var(--font-mono)] text-[10px] uppercase tracking-wider text-[#5F5448]">
-                  <Database className="w-3.5 h-3.5 text-emerald-700" />
-                  <span>Identical premises load instantly from Supabase cache</span>
-                </p>
-                <div className="flex items-center gap-2 justify-end">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="px-4 py-2.5 border border-[#1A1612]/35 font-[family-name:var(--font-mono)] text-xs uppercase tracking-wider text-[#2A231C] hover:bg-[#E7DEC9] transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2.5 bg-[#9B1C1C] hover:bg-[#7F1515] text-white font-[family-name:var(--font-mono)] text-xs font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
-                  >
-                    <Printer className="w-4 h-4" />
-                    <span>Print Front Page</span>
-                  </button>
-                </div>
+              <div className="pt-1 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2.5 border border-[var(--rule-hairline)] hover:border-[var(--rule-strong)] font-[family-name:var(--font-mono)] text-xs uppercase tracking-wider text-[var(--ink-secondary)] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-[family-name:var(--font-mono)] text-xs font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Print Front Page</span>
+                </button>
               </div>
             )}
           </form>
