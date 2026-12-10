@@ -42,6 +42,9 @@ const SITE_DESCRIPTION =
   "Pick any date in history, change one event, and read the newspaper front page of the timeline that results. Click any headline to branch deeper into unwritten futures.";
 
 export const metadata: Metadata = {
+  metadataBase: process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? new URL(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`)
+    : new URL("https://alt-history-press.vercel.app"),
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
   openGraph: {
